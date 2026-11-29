@@ -43,7 +43,6 @@ class TelegramRelay:
         self.settings = settings
         self.admin_chat_id = int(settings.telegram_admin_chat_id)
         self.store = store or ConversationStore(settings.database_path)
-        self.store.bind_identity(settings.telegram_bot_token, self.admin_chat_id)
         self.locales = Locales(settings.locales_dir, settings.languages, settings.default_language)
         # Long polling waits longer than a normal API request; keep the client
         # timeout above the Bot API `getUpdates` wait interval.
@@ -188,7 +187,7 @@ class TelegramRelay:
                     self.store.set_status(user_id, "active")
                     return self.store.get_dialog(user_id)
                 except TelegramBadRequest as exc:
-                    if topic_error(exc) != "missing":
+                    if topic_error(exc) not in {"missing", "closed"}:
                         raise
             if not self.store.allow_topic_creation(self.settings.max_topic_creations, self.settings.topic_creation_window_seconds):
                 return None
@@ -290,6 +289,7 @@ class TelegramRelay:
     async def validate_telegram(self):
         chat = await self.bot.get_chat(self.admin_chat_id)
         me = await self.bot.get_me()
+        self.store.bind_identity(str(me.id), self.admin_chat_id, legacy_token=self.settings.telegram_bot_token)
         member = await self.bot.get_chat_member(self.admin_chat_id, me.id)
         webhook = await self.bot.get_webhook_info()
         if chat.type != ChatType.SUPERGROUP or not chat.is_forum or not getattr(member, "can_manage_topics", False):

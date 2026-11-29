@@ -202,13 +202,16 @@ class ConversationStore:
     def close(self) -> None:
         return None
 
-    def bind_identity(self, token: str, admin_chat_id: int) -> None:
-        fingerprint = hashlib.sha256(f"{token}:{admin_chat_id}".encode()).hexdigest()
+    def bind_identity(self, bot_identity: str, admin_chat_id: int, *, legacy_token: str | None = None) -> None:
+        fingerprint = hashlib.sha256(f"bot:{bot_identity}:{admin_chat_id}".encode()).hexdigest()
+        legacy_fingerprint = hashlib.sha256(f"{legacy_token}:{admin_chat_id}".encode()).hexdigest() if legacy_token else None
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute("INSERT OR IGNORE INTO relay_identity VALUES (1, ?)", (fingerprint,))
             row = conn.execute("SELECT fingerprint FROM relay_identity WHERE singleton = 1").fetchone()
-            if row[0] != fingerprint:
+            if row[0] == legacy_fingerprint:
+                conn.execute("UPDATE relay_identity SET fingerprint = ? WHERE singleton = 1", (fingerprint,))
+            elif row[0] != fingerprint:
                 conn.rollback()
                 raise ValueError("Database is already bound to another bot or administrative group")
             conn.commit()
