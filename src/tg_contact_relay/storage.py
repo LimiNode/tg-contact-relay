@@ -15,6 +15,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+# Both live delivery and migration use this exact identity, in either direction.
+_DELIVERY_ROUTE_MATCH = """r.source_chat_id = d.source_chat_id
+    AND r.source_message_id = d.source_message_id
+    AND r.target_chat_id = d.target_chat_id
+    AND r.user_message_id IS NOT NULL
+    AND (
+        (d.source_chat_id = r.user_id AND d.source_chat_id > 0 AND d.target_chat_id < 0
+            AND d.source_message_id = r.user_message_id) OR
+        (d.target_chat_id = r.user_id AND d.source_chat_id < 0 AND d.target_chat_id > 0
+            AND d.source_message_id = r.admin_message_id)
+    )"""
+
+
 @dataclass(frozen=True, slots=True)
 class Dialog:
     user_id: int
@@ -53,6 +66,7 @@ class ConversationStore:
         with self._connect() as conn:
             conn.executescript(
                 """
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS relay_dialogs (
                     user_id INTEGER PRIMARY KEY,
                     thread_id INTEGER NOT NULL UNIQUE,
@@ -66,6 +80,9 @@ class ConversationStore:
                     user_message_id INTEGER,
                     user_id INTEGER NOT NULL,
                     thread_id INTEGER NOT NULL,
+                    source_message_id INTEGER,
+                    source_chat_id INTEGER,
+                    target_chat_id INTEGER,
                     created_at REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_relay_routes_user_message
@@ -86,10 +103,19 @@ class ConversationStore:
                 CREATE TABLE IF NOT EXISTS relay_topic_events (created_at REAL NOT NULL);
                 """
             )
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > 1:
+                raise ValueError("Database schema is newer than this version of the relay")
+            route_columns = {row[1] for row in conn.execute("PRAGMA table_info(relay_message_routes)").fetchall()}
+            if "source_chat_id" not in route_columns:
+                conn.execute("ALTER TABLE relay_message_routes ADD COLUMN source_chat_id INTEGER")
+            if "target_chat_id" not in route_columns:
+                conn.execute("ALTER TABLE relay_message_routes ADD COLUMN target_chat_id INTEGER")
+            if "source_message_id" not in route_columns:
+                conn.execute("ALTER TABLE relay_message_routes ADD COLUMN source_message_id INTEGER")
             # SQLite cannot extend an existing CHECK constraint in place.
-            conn.execute("BEGIN IMMEDIATE")
-            existing = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'relay_deliveries'").fetchone()
-            migrate = existing is not None and "verified_delivered_no_route" not in existing[0]
+            existing = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'relay_deliveries'").fetchone()
+            migrate = existing is not None and version < 1
             if migrate:
                 conn.execute("ALTER TABLE relay_deliveries RENAME TO relay_deliveries_legacy")
             conn.execute(
@@ -103,16 +129,17 @@ class ConversationStore:
                 """
             )
             if migrate:
-                conn.execute("INSERT INTO relay_deliveries SELECT * FROM relay_deliveries_legacy")
+                conn.execute("""INSERT INTO relay_deliveries(source_chat_id, source_message_id, target_chat_id, state)
+                    SELECT source_chat_id, source_message_id, target_chat_id, state FROM relay_deliveries_legacy""")
                 conn.execute("DROP TABLE relay_deliveries_legacy")
                 # Earlier recovery could mark delivery complete without a route.
-                conn.execute("""UPDATE relay_deliveries SET state = 'verified_delivered_no_route'
+                conn.execute(f"""UPDATE relay_deliveries AS d SET state = 'verified_delivered_no_route'
                     WHERE state = 'delivered' AND NOT EXISTS (
-                        SELECT 1 FROM relay_message_routes r WHERE r.user_message_id IS NOT NULL AND (
-                            (source_chat_id = r.user_id AND source_message_id = r.user_message_id) OR
-                            (target_chat_id = r.user_id AND source_message_id = r.admin_message_id)
-                        )
+                        SELECT 1 FROM relay_message_routes r WHERE {_DELIVERY_ROUTE_MATCH}
                     )""")
+            conn.execute("""CREATE INDEX IF NOT EXISTS idx_relay_routes_delivery
+                ON relay_message_routes(source_chat_id, source_message_id, target_chat_id)""")
+            conn.execute("PRAGMA user_version=1")
             conn.commit()
 
     def get_dialog(self, user_id: int) -> Dialog | None:
@@ -166,11 +193,29 @@ class ConversationStore:
                 (int(thread_id), time.time(), int(user_id)),
             )
 
-    def add_route(self, *, admin_message_id: int, user_message_id: int | None, user_id: int, thread_id: int) -> None:
+    def add_route(
+        self,
+        *,
+        admin_message_id: int,
+        user_message_id: int | None,
+        user_id: int,
+        thread_id: int,
+        source_message_id: int | None = None,
+        source_chat_id: int | None = None,
+        target_chat_id: int | None = None,
+    ) -> None:
+        scope = (source_chat_id, source_message_id, target_chat_id)
+        if any(value is not None for value in scope):
+            if not all(value is not None for value in scope):
+                raise ValueError("A scoped Reply route requires both chats and its source message")
+            inbound = source_chat_id == user_id and source_chat_id > 0 and target_chat_id < 0 and source_message_id == user_message_id
+            outbound = target_chat_id == user_id and source_chat_id < 0 and target_chat_id > 0 and source_message_id == admin_message_id
+            if user_message_id is None or not (inbound or outbound):
+                raise ValueError("Reply route does not match its source message and chat direction")
         with self._lock, self._connect() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO relay_message_routes(admin_message_id, user_message_id, user_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?)",
-                (int(admin_message_id), int(user_message_id) if user_message_id is not None else None, int(user_id), int(thread_id), time.time()),
+                "INSERT OR REPLACE INTO relay_message_routes(admin_message_id, user_message_id, user_id, thread_id, source_message_id, source_chat_id, target_chat_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(admin_message_id), int(user_message_id) if user_message_id is not None else None, int(user_id), int(thread_id), int(source_message_id) if source_message_id is not None else None, int(source_chat_id) if source_chat_id is not None else None, int(target_chat_id) if target_chat_id is not None else None, time.time()),
             )
 
     def route_for_admin_message(self, message_id: int) -> tuple[int, int | None, int] | None:
@@ -309,14 +354,16 @@ class ConversationStore:
             if row is None:
                 return False
             current = str(row[0])
-            if state == current:
-                return True
-            if state not in self.DELIVERY_TRANSITIONS[current]:
+            if state != current and state not in self.DELIVERY_TRANSITIONS[current]:
                 raise ValueError(f"invalid delivery transition: {current} -> {state}")
             if state == "delivered":
-                route = conn.execute("""SELECT 1 FROM relay_message_routes WHERE user_message_id IS NOT NULL AND (
-                    (user_id = ? AND user_message_id = ?) OR (user_id = ? AND admin_message_id = ?)
-                ) LIMIT 1""", (int(source_chat), int(source_message), int(target_chat), int(source_message))).fetchone()
+                route = conn.execute(
+                    f"""SELECT 1 FROM relay_message_routes r, relay_deliveries d
+                    WHERE d.source_chat_id = ? AND d.source_message_id = ? AND d.target_chat_id = ?
+                      AND {_DELIVERY_ROUTE_MATCH}
+                    LIMIT 1""",
+                    (int(source_chat), int(source_message), int(target_chat)),
+                ).fetchone()
                 if route is None:
                     raise ValueError("delivered requires a saved Reply route")
             result = conn.execute("UPDATE relay_deliveries SET state = ? WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ?", (state, int(source_chat), int(source_message), int(target_chat)))

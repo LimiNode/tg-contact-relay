@@ -279,7 +279,15 @@ class TelegramRelay:
                     copied = await self._call(self.bot.copy_message, **kwargs, message_id=message.message_id)
                 copies = [copied]
             for item, copied in zip(messages, copies, strict=True):
-                self.store.add_route(admin_message_id=item.message_id if admin else copied.message_id, user_message_id=copied.message_id if admin else item.message_id, user_id=dialog.user_id, thread_id=dialog.thread_id)
+                self.store.add_route(
+                    admin_message_id=item.message_id if admin else copied.message_id,
+                    user_message_id=copied.message_id if admin else item.message_id,
+                    user_id=dialog.user_id,
+                    thread_id=dialog.thread_id,
+                    source_message_id=item.message_id,
+                    source_chat_id=message.chat.id,
+                    target_chat_id=target,
+                )
                 self.store.delivery_state(message.chat.id, item.message_id, target, "delivered")
             if not admin:
                 await self._notice(message, "delivered")

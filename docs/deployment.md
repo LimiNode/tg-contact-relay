@@ -25,8 +25,11 @@ reported as a polling failure. Directly hosting `tg_contact_relay.main:app`
 without the CLI requires your own equivalent server supervision.
 
 Before upgrading this beta, stop the instance and back up the SQLite file.
-The delivery table is migrated transactionally to support explicit manual
-verification and released claims; other routing state is preserved. Existing
-`delivered` claims with no saved Reply route are reclassified as
-`verified_delivered_no_route`. Follow [operator recovery](recovery.md) for
-unresolved claims after a restart.
+Route columns and the delivery table are migrated in one transaction, with
+schema version 1 recorded only after success. Existing `delivered` claims
+without an explicit, exact source-chat/message/target-chat proof become
+`verified_delivered_no_route`. This includes legacy Reply mappings that did
+not store chat scope; those mappings and all claims are preserved. The upgrade
+does not guess missing chat identities. Follow [operator recovery](recovery.md)
+for unresolved claims after a restart. Back up before upgrading: downgrading
+this schema to an older application version is not supported.

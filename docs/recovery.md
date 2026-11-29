@@ -17,6 +17,19 @@ suppress replay of the original source message. A new submission has a new
 message ID and uses the ordinary relay path. The CLI never advances or rewinds
 polling offsets, and does not invent destination IDs.
 
+A route proves delivery only when its explicit `source_chat_id`,
+`source_message_id` and `target_chat_id` all match the claim. The source
+message must also match the private/admin message pair and its direction.
+A matching message ID in another chat, target or dialog is not evidence.
+
+Schema version 1 migrates routes and delivery states in one transaction.
+Historical routes without explicit chat scope remain usable as legacy Reply
+lookups, but cannot prove the exact delivery identity. Their old `delivered`
+claims become `verified_delivered_no_route`; no route, claim or update ID is
+deleted. Existing fully scoped proofs preserve `delivered`. Migration failure
+rolls back table renames, column additions, copied data and the schema version,
+so opening the database again safely retries the upgrade.
+
 ## Inspect and reconcile
 
 Inspect claims locally; the output contains Telegram identifiers and should
