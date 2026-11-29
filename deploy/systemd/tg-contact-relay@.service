@@ -1,0 +1,22 @@
+[Unit]
+Description=tg-contact-relay instance %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tg-relay-%i
+Group=tg-relay-%i
+WorkingDirectory=/opt/tg-contact-relay
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/tg-contact-relay/.venv/bin/tg-contact-relay --config /etc/tg-contact-relay/%i/config.yaml --env /etc/tg-contact-relay/%i/.env
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/tg-contact-relay/%i
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,324 @@
+"""Bounded, sequential polling; Telegram owns media and conversation contents."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import defaultdict
+from contextlib import suppress, nullcontext
+from typing import Any
+
+from aiogram import Bot
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramConflictError, TelegramRetryAfter
+from aiogram.types import ReplyParameters
+
+from .config import Settings
+from .locales import Locales
+from .process_lock import ProcessLock
+from .storage import ConversationStore, Dialog
+
+logger = logging.getLogger(__name__)
+SUPPORTED = {"text", "photo", "document", "video", "animation", "voice", "audio", "sticker", "video_note"}
+
+
+class RelayUnavailable(RuntimeError):
+    pass
+
+
+def topic_error(error: TelegramBadRequest) -> str | None:
+    text = error.message.lower()
+    if "message thread not found" in text or "topic_id_invalid" in text or "topic_deleted" in text:
+        return "missing"
+    if "topic_closed" in text:
+        return "closed"
+    return None
+
+
+class TelegramRelay:
+    def __init__(self, settings: Settings, *, bot: Any = None, store: ConversationStore | None = None):
+        if not settings.telegram_relay or not settings.forum_topics:
+            raise RelayUnavailable("Telegram relay requires forum topics")
+        self.settings = settings
+        self.admin_chat_id = int(settings.telegram_admin_chat_id)
+        self.store = store or ConversationStore(settings.database_path)
+        self.store.bind_identity(settings.telegram_bot_token, self.admin_chat_id)
+        self.locales = Locales(settings.locales_dir, settings.languages, settings.default_language)
+        self.bot = bot or Bot(settings.telegram_bot_token, session=AiohttpSession(timeout=settings.request_timeout_seconds))
+        self._dialog_locks = defaultdict(asyncio.Lock)
+        self._delivery_locks = defaultdict(asyncio.Lock)
+        self._stopped = asyncio.Event()
+        self._pending = 0
+
+    def _language(self, message: Any) -> str:
+        language = getattr(message.from_user, "language_code", "") or ""
+        return language[:2] if language[:2] in self.settings.languages else self.settings.default_language
+
+    def _text(self, key: str, message: Any = None, **values) -> str:
+        return self.locales.get(key, self._language(message) if message else None, bot_name=self.settings.bot_name, **values)
+
+    def _authorized_admin(self, message: Any) -> bool:
+        return bool(message.chat.id == self.admin_chat_id and message.from_user and message.from_user.id in self.settings.telegram_admin_user_ids and not getattr(message, "sender_chat", None))
+
+    @staticmethod
+    def _command(message: Any) -> str:
+        text = (message.text or "").strip()
+        return text.split(maxsplit=1)[0].split("@", 1)[0].lower() if text.startswith("/") else ""
+
+    def _supported(self, message: Any) -> bool:
+        kind = getattr(message, "content_type", "text" if message.text else "unknown")
+        return kind in SUPPORTED and (kind == "text" or self.settings.attachments)
+
+    async def _call(self, method, **kwargs):
+        # Telegram 429 explicitly rejects a request. Only this definite case is
+        # retried; transport errors leave delivery uncertain and are never retried.
+        for attempt in range(3):
+            try:
+                return await method(**kwargs)
+            except TelegramRetryAfter as exc:
+                if attempt == 2 or exc.retry_after > 30:
+                    raise
+                await asyncio.sleep(exc.retry_after)
+
+    async def _notice(self, message: Any, key: str, **values):
+        with suppress(TelegramAPIError):
+            await message.answer(self._text(key, message, **values))
+
+    async def _handle_message(self, message: Any, album: list[Any] | None = None):
+        if not message or not message.from_user or message.from_user.is_bot:
+            return
+        admin = message.chat.id == self.admin_chat_id
+        if admin and not self._authorized_admin(message):
+            return
+        if not admin and (message.chat.type != ChatType.PRIVATE or message.chat.id != message.from_user.id):
+            return
+        thread = getattr(message, "message_thread_id", None)
+        if admin:
+            if not thread or thread in {self.settings.telegram_website_topic_id, self.settings.telegram_system_topic_id}:
+                return
+            dialog = self.store.get_dialog_by_thread(thread)
+            if dialog is None:
+                await self._notice(message, "admin_route_missing")
+                return
+            user_id = dialog.user_id
+        else:
+            user_id = message.from_user.id
+        if self._pending >= self.settings.queue_limit:
+            await self._notice(message, "rate_limited")
+            return
+        self._pending += 1
+        try:
+            async with self._delivery_locks[user_id]:
+                if admin:
+                    await self._admin(message, self.store.get_dialog(user_id), album)
+                else:
+                    await self._user(message, album)
+        finally:
+            self._pending -= 1
+            # Sequential polling normally leaves these unlocked. Retain locks
+            # only while another delivery is queued for the same user.
+            lock = self._delivery_locks[user_id]
+            if not lock.locked() and not getattr(lock, "_waiters", None):
+                self._delivery_locks.pop(user_id, None)
+
+    async def _user(self, message: Any, album: list[Any] | None):
+        user_id = message.from_user.id
+        if not self.store.allow_user_message(user_id, limit=self.settings.telegram_user_rate_limit, window_seconds=self.settings.telegram_user_rate_window_seconds):
+            await self._notice(message, "rate_limited")
+            return
+        dialog = self.store.get_dialog(user_id)
+        if dialog and dialog.status == "blocked":
+            await self._notice(message, "blocked")
+            return
+        command = self._command(message)
+        if command == "/help":
+            await self._notice(message, "help")
+            return
+        if command and command != "/start":
+            await self._notice(message, "unknown_command")
+            return
+        if not command and not self._supported(message):
+            await self._notice(message, "unsupported_type")
+            return
+        try:
+            dialog = await self._ensure_dialog(message)
+            if command == "/start":
+                await self._notice(message, "hello")
+                return
+            if dialog is None:
+                await self._notice(message, "rate_limited")
+                return
+            await self._deliver(message, dialog, admin=False, album=album)
+        except (TelegramAPIError, OSError):
+            logger.warning("User delivery failed (%s)", "Telegram/API")
+            await self._notice(message, "delivery_failed")
+
+    async def _ensure_dialog(self, message: Any, *, missing: bool = False) -> Dialog | None:
+        user_id = message.from_user.id
+        async with self._dialog_locks[user_id]:
+            dialog = self.store.get_dialog(user_id)
+            if dialog and not missing:
+                if dialog.status != "closed":
+                    return dialog
+                try:
+                    await self._call(self.bot.reopen_forum_topic, chat_id=self.admin_chat_id, message_thread_id=dialog.thread_id)
+                    self.store.set_status(user_id, "active")
+                    return self.store.get_dialog(user_id)
+                except TelegramBadRequest as exc:
+                    if topic_error(exc) != "missing":
+                        raise
+            if not self.store.allow_topic_creation(self.settings.max_topic_creations, self.settings.topic_creation_window_seconds):
+                return None
+            name = (message.from_user.full_name or "Contact").strip()[:64] or "Contact"
+            topic = await self._call(self.bot.create_forum_topic, chat_id=self.admin_chat_id, name=self._text("topic_name", name=name)[:128])
+            if dialog:
+                self.store.update_thread(user_id, topic.message_thread_id)
+                dialog = self.store.get_dialog(user_id)
+            else:
+                dialog = self.store.create_dialog(user_id, topic.message_thread_id)
+            with suppress(TelegramAPIError):
+                await self.bot.send_message(chat_id=self.admin_chat_id, message_thread_id=dialog.thread_id, text=self._text("topic_header", name=name, number=dialog.number))
+            return dialog
+
+    async def _admin(self, message: Any, dialog: Dialog, album: list[Any] | None):
+        command = self._command(message)
+        if command:
+            if command == "/ban":
+                self.store.set_status(dialog.user_id, "blocked")
+                await self._notice(message, "admin_banned")
+            elif command == "/unban":
+                self.store.set_status(dialog.user_id, "active")
+                await self._notice(message, "admin_unbanned")
+            elif command == "/close":
+                await self._call(self.bot.close_forum_topic, chat_id=self.admin_chat_id, message_thread_id=dialog.thread_id)
+                self.store.set_status(dialog.user_id, "closed")
+                await self._notice(message, "admin_closed")
+            elif command == "/info":
+                await self._notice(message, "admin_info", number=dialog.number, user_id=dialog.user_id, status=dialog.status)
+            elif command == "/note":
+                await self._notice(message, "admin_note_saved")
+            else:
+                await self._notice(message, "admin_help")
+            return
+        if dialog.status == "blocked" or not self._supported(message):
+            return
+        try:
+            await self._deliver(message, dialog, admin=True, album=album)
+        except TelegramAPIError:
+            logger.warning("Operator delivery failed")
+            await self._notice(message, "admin_delivery_failed")
+
+    async def _deliver(self, message: Any, dialog: Dialog, *, admin: bool, album: list[Any] | None = None):
+        target = dialog.user_id if admin else self.admin_chat_id
+        source_reply = getattr(message, "reply_to_message", None)
+        route = None
+        if source_reply:
+            route = self.store.route_for_admin_message(source_reply.message_id) if admin else self.store.route_for_user_message(dialog.user_id, source_reply.message_id)
+            if route and (route[0] != dialog.user_id or route[2] != dialog.thread_id):
+                route = None
+            if admin and not route:
+                await self._notice(message, "admin_reply_missing")
+                return
+        messages = sorted(album or [message], key=lambda item: item.message_id)
+        claims = [self.store.claim_delivery(message.chat.id, item.message_id, target) for item in messages]
+        if not all(claims):
+            # A replay of a partial album cannot be mapped safely.
+            return
+        kwargs = dict(chat_id=target, from_chat_id=message.chat.id)
+        if not admin:
+            kwargs["message_thread_id"] = dialog.thread_id
+        try:
+            if len(messages) > 1:
+                # copyMessages preserves the original album. It has no Reply
+                # option; do not invent ID pairs if Telegram skips an item.
+                copies = await self._call(self.bot.copy_messages, **kwargs, message_ids=[item.message_id for item in messages], remove_caption=False)
+                if len(copies) != len(messages):
+                    raise RelayUnavailable("Telegram skipped an album item; routes were not inferred")
+            else:
+                if route and route[1] is not None:
+                    kwargs["reply_parameters"] = ReplyParameters(message_id=route[1], allow_sending_without_reply=True)
+                try:
+                    copied = await self._call(self.bot.copy_message, **kwargs, message_id=message.message_id)
+                except TelegramBadRequest as exc:
+                    if admin or not topic_error(exc):
+                        raise
+                    if topic_error(exc) == "missing":
+                        dialog = await self._ensure_dialog(message, missing=True)
+                    else:
+                        self.store.set_status(dialog.user_id, "closed")
+                        dialog = await self._ensure_dialog(message)
+                    if dialog is None:
+                        raise RelayUnavailable("Topic creation limit")
+                    kwargs["message_thread_id"] = dialog.thread_id
+                    kwargs.pop("reply_parameters", None)
+                    copied = await self._call(self.bot.copy_message, **kwargs, message_id=message.message_id)
+                copies = [copied]
+            for item, copied in zip(messages, copies, strict=True):
+                self.store.add_route(admin_message_id=item.message_id if admin else copied.message_id, user_message_id=copied.message_id if admin else item.message_id, user_id=dialog.user_id, thread_id=dialog.thread_id)
+                self.store.delivery_state(message.chat.id, item.message_id, target, "delivered")
+            if not admin:
+                await self._notice(message, "delivered")
+        except (TelegramAPIError, RelayUnavailable):
+            for item in messages:
+                self.store.delivery_state(message.chat.id, item.message_id, target, "uncertain")
+            raise
+
+    async def validate_telegram(self):
+        chat = await self.bot.get_chat(self.admin_chat_id)
+        me = await self.bot.get_me()
+        member = await self.bot.get_chat_member(self.admin_chat_id, me.id)
+        webhook = await self.bot.get_webhook_info()
+        if chat.type != ChatType.SUPERGROUP or not chat.is_forum or not getattr(member, "can_manage_topics", False):
+            raise RelayUnavailable("Admin chat must be a forum supergroup and bot must manage topics")
+        if webhook.url:
+            raise RelayUnavailable("Remove the existing webhook before enabling polling")
+
+    async def run(self, *, validated: bool = False, locked: bool = False):
+        if not self.settings.telegram_polling_enabled:
+            return
+        with nullcontext() if locked else ProcessLock(self.settings.database_path):
+            if not validated:
+                await self.validate_telegram()
+            await self.send_system_notice(self._text("system_started"))
+            offset = 0
+            while not self._stopped.is_set():
+                try:
+                    updates = await self.bot.get_updates(offset=offset, timeout=20, limit=min(100, self.settings.queue_limit), allowed_updates=["message"])
+                    if updates and getattr(updates[-1].message, "media_group_id", None):
+                        await asyncio.sleep(.4)
+                        # Read from the same offset: the album is not acknowledged
+                        # until the next iteration, after delivery has completed.
+                        updates = await self.bot.get_updates(offset=offset, timeout=0, limit=min(100, self.settings.queue_limit), allowed_updates=["message"])
+                    index = 0
+                    while index < len(updates):
+                        update = updates[index]
+                        group = [update]
+                        album_id = getattr(update.message, "media_group_id", None)
+                        index += 1
+                        while album_id and index < len(updates) and len(group) < 10 and getattr(updates[index].message, "media_group_id", None) == album_id and updates[index].message.chat.id == update.message.chat.id:
+                            group.append(updates[index])
+                            index += 1
+                        if not all(self.store.has_update(item.update_id) for item in group):
+                            try:
+                                await self._handle_message(update.message, [item.message for item in group] if len(group) > 1 else None)
+                            except (TelegramAPIError, RelayUnavailable):
+                                logger.warning("Update delivery failed; not automatically retried")
+                            for item in group:
+                                self.store.remember_update(item.update_id)
+                        offset = group[-1].update_id + 1
+                except TelegramConflictError:
+                    raise RelayUnavailable("Another polling consumer or webhook owns this bot") from None
+                except TelegramRetryAfter as exc:
+                    await asyncio.sleep(min(exc.retry_after, 60))
+                except TelegramAPIError:
+                    logger.warning("Polling temporarily unavailable")
+                    await asyncio.sleep(2)
+
+    async def stop(self):
+        self._stopped.set()
+        await self.bot.session.close()
+
+    async def send_system_notice(self, text: str):
+        if self.settings.telegram_system_topic_id:
+            with suppress(TelegramAPIError):
+                await self.bot.send_message(chat_id=self.admin_chat_id, message_thread_id=self.settings.telegram_system_topic_id, text=text)

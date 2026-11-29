@@ -1,0 +1,131 @@
+﻿from __future__ import annotations
+
+from pathlib import Path
+from dataclasses import replace
+from fastapi.testclient import TestClient
+from tg_contact_relay.captcha import CaptchaError
+from tg_contact_relay.config import Settings
+from tg_contact_relay.main import create_app
+from tg_contact_relay.rate_limit import RateLimitExceeded, RateLimiter
+from tg_contact_relay.telegram import TelegramError, format_message
+from tg_contact_relay.storage import ConversationStore
+
+class FakeCaptcha:
+    def __init__(self): self.tokens = set()
+    async def verify(self, token, *, remote_ip=None):
+        if token in self.tokens: raise CaptchaError("reused")
+        self.tokens.add(token); return True
+
+class FakeTelegram:
+    def __init__(self, fail=False): self.messages = []; self.fail = fail
+    async def send_contact(self, **kwargs):
+        if self.fail: raise TelegramError("offline")
+        self.messages.append(kwargs)
+
+class RejectCaptcha(FakeCaptcha):
+    async def verify(self, token, *, remote_ip=None):
+        return False
+
+def make_client(tmp_path: Path, *, max_requests=3, global_limit=100, telegram=None):
+    settings = replace(Settings.from_env(), telegram_bot_token="token", telegram_chat_id="chat", telegram_admin_chat_id="chat", telegram_admin_user_ids=(42,), telegram_website_topic_id=42, telegram_polling_enabled=False, turnstile_secret_key="secret", turnstile_expected_hostname="example.test", rate_limit_secret="test-secret", rate_limit_max_requests=max_requests, global_rate_limit_per_day=global_limit, database_path=str(tmp_path / "relay.sqlite3"), allowed_origins=("https://example.test",), trusted_proxy_ips=("127.0.0.1",), web_contact_api=True, captcha_enabled=True)
+    captcha, telegram = FakeCaptcha(), telegram or FakeTelegram()
+    return TestClient(create_app(settings, captcha=captcha, telegram=telegram)), telegram
+
+def payload(token="token"):
+    return {"subject": "collaboration", "name": "Ada", "email": "ada@example.org", "message": "Hello", "captcha_token": token}
+
+def test_health_does_not_expose_secrets(tmp_path):
+    client, _ = make_client(tmp_path)
+    assert client.get("/healthz").json() == {"status": "ok"}
+
+def test_valid_request_and_captcha_replay(tmp_path):
+    client, telegram = make_client(tmp_path)
+    assert client.post("/api/v1/contact", json=payload()).status_code == 202
+    assert telegram.messages[0]["email"] == "ada@example.org"
+    assert client.post("/api/v1/contact", json=payload()).status_code == 400
+
+def test_validation_and_honeypot(tmp_path):
+    client, _ = make_client(tmp_path)
+    invalid = payload(); invalid["email"] = "bad"
+    assert client.post("/api/v1/contact", json=invalid).status_code == 422
+    honey = payload("new-token"); honey["website"] = "bot"
+    assert client.post("/api/v1/contact", json=honey).status_code == 400
+
+def test_empty_or_overlong_fields_and_missing_captcha_are_rejected(tmp_path):
+    client, _ = make_client(tmp_path)
+    blank = payload(); blank["message"] = "   "
+    assert client.post("/api/v1/contact", json=blank).status_code == 422
+    long_name = payload(); long_name["name"] = "x" * 101
+    assert client.post("/api/v1/contact", json=long_name).status_code == 422
+    missing_captcha = payload(); del missing_captcha["captcha_token"]
+    assert client.post("/api/v1/contact", json=missing_captcha).status_code == 400
+
+def test_invalid_captcha_is_rejected(tmp_path):
+    settings = replace(Settings.from_env(), telegram_bot_token="token", telegram_chat_id="chat", telegram_admin_chat_id="chat", telegram_website_topic_id=42, turnstile_secret_key="secret", turnstile_expected_hostname="example.test", rate_limit_secret="test-secret", allowed_origins=(), web_contact_api=True, captcha_enabled=True)
+    client = TestClient(create_app(settings, captcha=RejectCaptcha(), telegram=FakeTelegram()))
+    assert client.post("/api/v1/contact", json=payload()).status_code == 400
+
+def test_ip_limit_persists_after_recreating_app(tmp_path):
+    client, _ = make_client(tmp_path, max_requests=1)
+    assert client.post("/api/v1/contact", json=payload()).status_code == 202
+    client2, _ = make_client(tmp_path, max_requests=1)
+    assert client2.post("/api/v1/contact", json=payload("second-token")).status_code == 429
+
+def test_global_limit_applies_across_ips(tmp_path):
+    client, _ = make_client(tmp_path, global_limit=1)
+    headers = {"X-Forwarded-For": "203.0.113.8"}
+    assert client.post("/api/v1/contact", json=payload(), headers=headers).status_code == 202
+    assert client.post("/api/v1/contact", json=payload("second"), headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 429
+
+def test_forwarded_for_is_used_only_from_trusted_proxy(tmp_path):
+    client, telegram = make_client(tmp_path)
+    response = client.post("/api/v1/contact", json=payload(), headers={"X-Forwarded-For": "203.0.113.8"})
+    assert response.status_code == 202
+    assert telegram.messages[0].get("ip", "127.0.0.1") == "127.0.0.1"
+
+def test_telegram_failure_releases_reservation(tmp_path):
+    client, _ = make_client(tmp_path, max_requests=1, telegram=FakeTelegram(fail=True))
+    assert client.post("/api/v1/contact", json=payload()).status_code == 503
+    # A later delivery can reserve the released slot.
+    client2, _ = make_client(tmp_path, max_requests=1)
+    assert client2.post("/api/v1/contact", json=payload("retry")).status_code == 202
+
+def test_cors_is_limited_to_configured_origin(tmp_path):
+    client, _ = make_client(tmp_path)
+    ok = client.options("/api/v1/contact", headers={"Origin": "https://example.test", "Access-Control-Request-Method": "POST"})
+    bad = client.options("/api/v1/contact", headers={"Origin": "https://evil.test", "Access-Control-Request-Method": "POST"})
+    assert ok.headers.get("access-control-allow-origin") == "https://example.test"
+    assert "access-control-allow-origin" not in bad.headers
+
+def test_rate_limiter_concurrent_reservations_are_atomic(tmp_path):
+    limiter = RateLimiter(tmp_path / "atomic.sqlite3", "secret", max_requests=3, window_seconds=86400, global_per_day=100)
+    from concurrent.futures import ThreadPoolExecutor
+    def reserve():
+        try: limiter.reserve("203.0.113.20"); return True
+        except RateLimitExceeded: return False
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(lambda _: reserve(), range(10)))
+    assert sum(results) == 3
+
+def test_html_escaping():
+    body = format_message(subject="<x>", name="A&B", email="a@example.org", message="<script>")
+    assert "&lt;x&gt;" in body and "&lt;script&gt;" in body and "A&amp;B" in body
+    assert "<script>" not in body
+
+def test_conversation_routes_and_update_dedup_persist(tmp_path):
+    path = tmp_path / "routes.sqlite3"
+    store = ConversationStore(path)
+    dialog = store.create_dialog(2**40, 1234)
+    assert store.get_dialog(2**40) == dialog
+    assert store.get_dialog_by_thread(1234) == dialog
+    store.add_route(admin_message_id=77, user_message_id=88, user_id=dialog.user_id, thread_id=dialog.thread_id)
+    assert store.route_for_admin_message(77) == (dialog.user_id, 88, 1234)
+    assert store.route_for_user_message(dialog.user_id, 88) == (dialog.user_id, 77, 1234)
+    assert store.remember_update(10) is True
+    assert store.remember_update(10) is False
+    store2 = ConversationStore(path)
+    assert store2.get_dialog(2**40) == dialog
+    assert store2.route_for_admin_message(77) == (dialog.user_id, 88, 1234)
+    assert store2.allow_user_message(42, limit=1, window_seconds=60) is True
+    assert store2.allow_user_message(42, limit=1, window_seconds=60) is False
+

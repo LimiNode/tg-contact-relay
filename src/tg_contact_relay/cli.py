@@ -1,0 +1,60 @@
+"""Command line entry point for one isolated relay instance."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+from collections.abc import Sequence
+
+from .config import ConfigError, Settings
+
+
+async def run_telegram(settings: Settings) -> None:
+    from .relay import TelegramRelay
+
+    relay = TelegramRelay(settings)
+    try:
+        await relay.run()
+    finally:
+        await relay.stop()
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run one tg-contact-relay instance")
+    parser.add_argument("--config", default=os.getenv("TG_CONTACT_RELAY_CONFIG", "config.yaml"), help="Instance YAML file")
+    parser.add_argument("--env", "--env-file", dest="env_path", default=os.getenv("TG_CONTACT_RELAY_ENV"), help="Secrets file (default: .env next to config)")
+    parser.add_argument("--check-config", action="store_true", help="Validate settings and locales without network access")
+    parser.add_argument("--allow-missing-secrets", action="store_true", help="With --check-config, validate structure before filling secrets")
+    args = parser.parse_args(argv)
+    if args.allow_missing_secrets and not args.check_config:
+        parser.error("--allow-missing-secrets requires --check-config")
+    try:
+        settings = Settings.from_files(args.config, args.env_path)
+    except (ConfigError, OSError) as exc:
+        raise SystemExit(f"Configuration error: {exc}") from None
+    missing = settings.missing_secrets()
+    if missing and not args.allow_missing_secrets:
+        raise SystemExit("Missing required settings: " + ", ".join(missing))
+    if args.check_config:
+        print(f"Configuration structure and locales OK for {settings.instance_name}")
+        if missing:
+            print("Still required before startup: " + ", ".join(missing))
+        return
+    logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # HTTP client INFO logs include Telegram URLs containing the bot token.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    # Pass settings directly; no os.environ mutations can leak one instance's
+    # dotenv values into another instance constructed in this Python process.
+    if settings.web_contact_api:
+        import uvicorn
+        from .main import create_app
+
+        uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False)
+    else:
+        asyncio.run(run_telegram(settings))
+
+
+if __name__ == "__main__":
+    main()
