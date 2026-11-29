@@ -1,0 +1,52 @@
+instance:
+  name: example
+
+bot:
+  name: Contact Team
+  default_language: en
+  languages: [en, ru]
+
+features:
+  telegram_relay: true
+  web_contact_api: true # false starts only Telegram polling; no HTTP listener
+  forum_topics: true
+  attachments: true
+  captcha: true # verification for the public website form
+
+rate_limit:
+  messages: 3 # per-minute limit
+  window_seconds: 60
+  daily_messages: 20
+  daily_window_seconds: 86400
+  max_topic_creations: 10
+  topic_creation_window_seconds: 60
+  queue_limit: 100
+
+web_rate_limit:
+  messages: 3
+  window_seconds: 86400
+  global_per_day: 100
+  incoming_requests: 30
+  incoming_window_seconds: 60
+
+http:
+  host: 127.0.0.1
+  port: 8100
+  allowed_origins: [https://example.com]
+  trusted_proxy_ips: [127.0.0.1, '::1']
+  request_timeout_seconds: 10
+  max_request_bytes: 16384
+
+captcha:
+  expected_hostname: example.com
+  expected_action: contact
+
+# Relative paths are resolved next to this YAML file, not the shell cwd.
+storage:
+  database: data/relay.sqlite3
+
+localization:
+  directory: locales
+
+logging:
+  level: INFO
