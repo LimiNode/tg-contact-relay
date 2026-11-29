@@ -122,7 +122,7 @@ def test_delivery_state_contract_and_recovery_listing(tmp_path):
     assert store.claim_delivery(9, 10, -1001) is True
     assert store.delivery_state(9, 10, -1001, "uncertain") is True
     assert store.delivery_records(state="uncertain") == [(9, 10, -1001, "uncertain")]
-    assert store.delivery_state(9, 10, -1001, "delivered") is True
+    assert store.delivery_state(9, 10, -1001, "verified_delivered_no_route") is True
     with pytest.raises(ValueError, match="invalid delivery transition"):
         store.delivery_state(9, 10, -1001, "uncertain")
     assert store.claim_delivery(9, 11, -1001) is True
@@ -184,3 +184,30 @@ def test_transport_failure_is_recorded_as_uncertain(tmp_path):
 
     asyncio.run(run())
     assert store.delivery_records(state="uncertain") == [(9, 10, -1001, "uncertain")]
+
+
+def test_verified_delivery_without_route_keeps_dialog_and_omits_reply_context(tmp_path):
+    path = tmp_path / "relay.sqlite3"
+    store = ConversationStore(path)
+    dialog = store.create_dialog(9, 701)
+    store.claim_delivery(9, 10, -1001)
+    store.delivery_state(9, 10, -1001, "uncertain")
+    store.delivery_state(9, 10, -1001, "verified_delivered_no_route")
+    bot = FakeBot()
+    relay = TelegramRelay(settings(path), bot=bot, store=ConversationStore(path))
+    original = FakeMessage(chat_id=9, user_id=9, message_id=10, text="original")
+    reply = FakeMessage(chat_id=-1001, user_id=42, message_id=102, text="reply", thread_id=701, chat_type=ChatType.SUPERGROUP)
+    reply.reply_to_message = SimpleNamespace(message_id=101)
+
+    async def run():
+        await relay._deliver(original, dialog, admin=False)
+        await relay._handle_message(reply)
+        await relay.stop()
+
+    asyncio.run(run())
+    copies = [kwargs for name, kwargs in bot.calls if name == "copy_message"]
+    assert len(copies) == 1
+    assert copies[0]["chat_id"] == 9
+    assert "reply_parameters" not in copies[0]
+    assert store.route_for_user_message(9, 10) is None
+    assert store.delivery_records(state="verified_delivered_no_route") == [(9, 10, -1001, "verified_delivered_no_route")]

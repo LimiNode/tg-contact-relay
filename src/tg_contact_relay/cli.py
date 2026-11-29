@@ -11,11 +11,12 @@ from .config import ConfigError, Settings
 
 
 async def run_telegram(settings: Settings) -> None:
-    from .relay import TelegramRelay
+    from .relay import RelayUnavailable, TelegramRelay
 
     relay = TelegramRelay(settings)
     try:
         await relay.run()
+        raise RelayUnavailable("Telegram polling stopped unexpectedly")
     finally:
         await relay.stop()
 
@@ -51,7 +52,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         import uvicorn
         from .main import create_app
 
-        uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False)
+        polling_failed = False
+
+        def stop_after_polling_failure() -> None:
+            nonlocal polling_failed
+            polling_failed = True
+            server.should_exit = True
+
+        app = create_app(settings, on_polling_failure=stop_after_polling_failure)
+        server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False))
+        server.run()
+        if polling_failed or not server.started:
+            raise SystemExit(1)
     else:
         asyncio.run(run_telegram(settings))
 

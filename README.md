@@ -8,6 +8,8 @@ administrative forum, SQLite database, localization and HTTP port. It is
 intended for several independent projects running from one installed codebase.
 The code is MIT licensed.
 
+Current release candidate: **v0.1.0-beta.1** (not yet published).
+
 ## Features
 
 - One Telegram Forum Topic per private conversation.
@@ -36,10 +38,17 @@ enough delivery state to make normal restarts safe.
 
 If a crash or transport failure leaves a delivery unresolved, inspect it with
 `tg-contact-relay-recover --database /path/to/relay.sqlite3 list` (pay
-attention to `sending` and `uncertain`). After checking Telegram manually, use `resolve ... --action
-mark-delivered` when it arrived, or `--action retry` to release the claim and
-ask the sender to submit the message again. The relay never retries an
-uncertain delivery automatically.
+attention to `sending` and `uncertain`). Stop the instance before changing a
+record. After checking Telegram manually, `mark-delivered` records
+`verified_delivered_no_route`: receipt is confirmed, but Reply context is not
+restored. The `retry` action records `released`; ask the sender for a new
+message, since the original is never replayed. See [the recovery workflow](docs/recovery.md).
+
+The supported `tg-contact-relay` launcher aborts startup when Telegram
+validation fails. Unexpected polling completion stops HTTP gracefully and
+exits with code 1, so systemd `Restart=on-failure` can restart the instance.
+Web-form requests with an uncertain outcome have no durable reconciliation
+journal in this beta; rate-limit reservations are not delivery records.
 
 ## Quick start
 
@@ -88,6 +97,8 @@ and [`docs/deployment.md`](docs/deployment.md).
 - [Architecture](docs/architecture.md)
 - [HTTP API](docs/http-api.md)
 - [Security and limitations](docs/security.md)
+- [Operator recovery](docs/recovery.md)
+- [Beta release notes](docs/releases/v0.1.0-beta.1.md)
 - [Ubuntu multi-instance deployment](docs/deployment.md)
 - [Русская документация](README.ru.md)
 

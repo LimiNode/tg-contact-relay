@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from pathlib import Path
 
+from .process_lock import ProcessLock
 from .storage import ConversationStore
 
 
@@ -26,29 +28,36 @@ def main(argv: Sequence[str] | None = None) -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     list_parser = subparsers.add_parser("list", help="List delivery claims")
-    list_parser.add_argument("--state", choices=("sending", "uncertain", "delivered"))
+    list_parser.add_argument("--state", choices=sorted(ConversationStore.DELIVERY_STATES))
 
-    resolve = subparsers.add_parser("resolve", help="Mark a claim delivered or release it for a supervised retry")
+    resolve = subparsers.add_parser("resolve", help="Confirm delivery without restoring Reply context, or request a new submission")
     resolve.add_argument("--source-chat", required=True, type=int)
     resolve.add_argument("--source-message", required=True, type=int)
     resolve.add_argument("--target-chat", required=True, type=int)
     resolve.add_argument("--action", choices=("mark-delivered", "retry"), required=True)
     args = parser.parse_args(argv)
-    store = ConversationStore(args.database)
+    if not Path(args.database).is_file():
+        parser.error("Instance database does not exist")
 
     if args.command == "list":
-        _records(store, args.state)
+        _records(ConversationStore(args.database), args.state)
         return
-    if args.action == "mark-delivered":
-        changed = store.delivery_state(args.source_chat, args.source_message, args.target_chat, "delivered")
-        if not changed:
-            raise SystemExit("No unresolved claim found, or the claim is already delivered.")
-        print("Delivery marked delivered. No automatic replay will be attempted.")
-        return
-    changed = store.retry_delivery(args.source_chat, args.source_message, args.target_chat)
+    try:
+        # Reconciliation must not race a delivery in the running service.
+        with ProcessLock(args.database):
+            store = ConversationStore(args.database)
+            if args.action == "mark-delivered":
+                changed = store.delivery_state(args.source_chat, args.source_message, args.target_chat, "verified_delivered_no_route")
+            else:
+                changed = store.retry_delivery(args.source_chat, args.source_message, args.target_chat)
+    except (ValueError, RuntimeError) as exc:
+        raise SystemExit(str(exc)) from None
     if not changed:
         raise SystemExit("No sending/uncertain claim found.")
-    print("Delivery claim released. Verify Telegram first, then ask the sender to submit the message again.")
+    if args.action == "mark-delivered":
+        print("Delivery verified without a restored Reply route (verified_delivered_no_route). No automatic replay will be attempted.")
+    else:
+        print("Claim recorded as released. Ask the sender to submit a new message; the original will not be replayed.")
 
 
 if __name__ == "__main__":

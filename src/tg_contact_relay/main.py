@@ -4,6 +4,7 @@ import ipaddress
 import asyncio
 import logging
 import re
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Request
@@ -91,7 +92,13 @@ def _client_ip(request: Request, trusted_proxy_ips: tuple[str, ...]) -> str:
     return peer
 
 
-def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | None = None, telegram: TelegramClient | None = None, limiter: RateLimiter | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | None = None, telegram: TelegramClient | None = None, limiter: RateLimiter | None = None, on_polling_failure: Callable[[], None] | None = None) -> FastAPI:
+    """Build the ASGI app; a server owner may request shutdown on polling failure.
+
+    The CLI supplies a callback that gracefully stops Uvicorn, then exits
+    nonzero. Other ASGI hosts must provide equivalent supervision; without a
+    callback, a failed background poller remains observable through healthz.
+    """
     config = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -106,6 +113,9 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
             try:
                 await relay.run(validated=True, locked=True)
             except asyncio.CancelledError:
+                if not stopping:
+                    _app.state.polling_status = "failed"
+                    _app.state.polling_error = "polling cancelled unexpectedly"
                 raise
             except Exception as exc:
                 _app.state.polling_status = "failed"
@@ -116,6 +126,9 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                     _app.state.polling_status = "stopped"
                     _app.state.polling_error = "polling stopped unexpectedly"
                     logger.error("Telegram polling stopped unexpectedly")
+            finally:
+                if not stopping and on_polling_failure is not None:
+                    on_polling_failure()
 
         lock = ProcessLock(config.database_path)
         try:
@@ -128,11 +141,6 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                 polling_task = asyncio.create_task(run_polling(), name="telegram-polling")
                 _app.state.relay = relay
                 _app.state.polling_status = "running"
-        except Exception as exc:
-            _app.state.polling_status = "failed" if config.telegram_polling_enabled else "disabled"
-            _app.state.polling_error = type(exc).__name__
-            logger.exception("Contact Relay lifecycle startup failed")
-        try:
             yield
         finally:
             stopping = True
@@ -140,12 +148,14 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                 polling_task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
                     await polling_task
-            if relay:
-                await relay.stop()
-            if lock.acquired:
-                lock.__exit__(None, None, None)
+            try:
+                if relay:
+                    await relay.stop()
+            finally:
+                if lock.acquired:
+                    lock.__exit__(None, None, None)
 
-    app = FastAPI(title="Contact Relay", version="0.1.0", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="Contact Relay", version="0.1.0-beta.1", docs_url=None, redoc_url=None, lifespan=lifespan)
     if config.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(config.allowed_origins), allow_methods=["POST", "OPTIONS"], allow_headers=["Content-Type"], max_age=600)
     app.state.settings = config

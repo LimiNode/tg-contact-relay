@@ -24,11 +24,13 @@ class Dialog:
 
 
 class ConversationStore:
-    DELIVERY_STATES = frozenset({"sending", "delivered", "uncertain"})
+    DELIVERY_STATES = frozenset({"sending", "delivered", "uncertain", "verified_delivered_no_route", "released"})
     DELIVERY_TRANSITIONS = {
-        "sending": frozenset({"delivered", "uncertain"}),
-        "uncertain": frozenset({"delivered"}),
+        "sending": frozenset({"delivered", "uncertain", "verified_delivered_no_route", "released"}),
+        "uncertain": frozenset({"verified_delivered_no_route", "released"}),
         "delivered": frozenset(),
+        "verified_delivered_no_route": frozenset(),
+        "released": frozenset(),
     }
     def __init__(self, database_path: str | Path) -> None:
         self.path = Path(database_path).expanduser()
@@ -82,15 +84,36 @@ class ConversationStore:
                     ON relay_user_events(user_id, created_at);
                 CREATE TABLE IF NOT EXISTS relay_identity (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), fingerprint TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS relay_topic_events (created_at REAL NOT NULL);
-                CREATE TABLE IF NOT EXISTS relay_deliveries (
+                """
+            )
+            # SQLite cannot extend an existing CHECK constraint in place.
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'relay_deliveries'").fetchone()
+            migrate = existing is not None and "verified_delivered_no_route" not in existing[0]
+            if migrate:
+                conn.execute("ALTER TABLE relay_deliveries RENAME TO relay_deliveries_legacy")
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS relay_deliveries (
                     source_chat_id INTEGER NOT NULL,
                     source_message_id INTEGER NOT NULL,
                     target_chat_id INTEGER NOT NULL,
-                    state TEXT NOT NULL CHECK(state IN ('sending', 'delivered', 'uncertain')),
+                    state TEXT NOT NULL CHECK(state IN ('sending', 'delivered', 'uncertain', 'verified_delivered_no_route', 'released')),
                     PRIMARY KEY(source_chat_id, source_message_id, target_chat_id)
                 );
                 """
             )
+            if migrate:
+                conn.execute("INSERT INTO relay_deliveries SELECT * FROM relay_deliveries_legacy")
+                conn.execute("DROP TABLE relay_deliveries_legacy")
+                # Earlier recovery could mark delivery complete without a route.
+                conn.execute("""UPDATE relay_deliveries SET state = 'verified_delivered_no_route'
+                    WHERE state = 'delivered' AND NOT EXISTS (
+                        SELECT 1 FROM relay_message_routes r WHERE r.user_message_id IS NOT NULL AND (
+                            (source_chat_id = r.user_id AND source_message_id = r.user_message_id) OR
+                            (target_chat_id = r.user_id AND source_message_id = r.admin_message_id)
+                        )
+                    )""")
+            conn.commit()
 
     def get_dialog(self, user_id: int) -> Dialog | None:
         with self._lock, self._connect() as conn:
@@ -267,7 +290,6 @@ class ConversationStore:
             if existing is not None:
                 conn.rollback()
                 return False
-            now = time.time()
             conn.executemany(
                 "INSERT INTO relay_deliveries(source_chat_id, source_message_id, target_chat_id, state) VALUES (?, ?, ?, 'sending')",
                 ((source_chat, message_id, target_chat) for message_id in messages),
@@ -279,6 +301,7 @@ class ConversationStore:
         if state not in self.DELIVERY_STATES:
             raise ValueError(f"invalid delivery state: {state}")
         with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT state FROM relay_deliveries WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ?",
                 (int(source_chat), int(source_message), int(target_chat)),
@@ -290,23 +313,22 @@ class ConversationStore:
                 return True
             if state not in self.DELIVERY_TRANSITIONS[current]:
                 raise ValueError(f"invalid delivery transition: {current} -> {state}")
+            if state == "delivered":
+                route = conn.execute("""SELECT 1 FROM relay_message_routes WHERE user_message_id IS NOT NULL AND (
+                    (user_id = ? AND user_message_id = ?) OR (user_id = ? AND admin_message_id = ?)
+                ) LIMIT 1""", (int(source_chat), int(source_message), int(target_chat), int(source_message))).fetchone()
+                if route is None:
+                    raise ValueError("delivered requires a saved Reply route")
             result = conn.execute("UPDATE relay_deliveries SET state = ? WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ?", (state, int(source_chat), int(source_message), int(target_chat)))
+            conn.commit()
             return result.rowcount == 1
 
     def retry_delivery(self, source_chat: int, source_message: int, target_chat: int) -> bool:
-        """Explicitly release an unresolved claim for a supervised retry.
+        """Record the operator's decision to ask for a new submission.
 
-        This operation is intentionally destructive to the claim and is never
-        called by the polling loop.  The operator must first verify in
-        Telegram that the message was not delivered, then ask the sender to
-        submit it again (or use an external replay tool).
+        Keep the original claim so replayed updates cannot resend it.
         """
-        with self._lock, self._connect() as conn:
-            result = conn.execute(
-                "DELETE FROM relay_deliveries WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ? AND state IN ('sending', 'uncertain')",
-                (int(source_chat), int(source_message), int(target_chat)),
-            )
-            return result.rowcount == 1
+        return self.delivery_state(source_chat, source_message, target_chat, "released")
 
     def delivery_records(self, *, state: str | None = None) -> list[tuple[int, int, int, str]]:
         """Return delivery claims for operator recovery and diagnostics."""
