@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 import httpx
 
@@ -26,24 +26,35 @@ class TelegramTransportError(TelegramError):
     definite = False
 
 
-def format_message(*, subject: str, name: str, email: str, message: str, locale: str = "") -> str:
+DEFAULT_CONTACT_LABELS = {
+    "contact_title": "New contact message",
+    "contact_subject": "Subject",
+    "contact_name": "Name",
+    "contact_email": "Email",
+    "contact_message": "Message",
+    "contact_locale": "Locale",
+}
+
+
+def format_message(*, subject: str, name: str, email: str, message: str, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> str:
     def esc(value: str) -> str:
         return html.escape(value, quote=True)
 
+    text = {**DEFAULT_CONTACT_LABELS, **(labels or {})}
     lines = [
-        "<b>New contact message</b>",
-        f"<b>Subject:</b> {esc(subject)}",
+        f"<b>{esc(text['contact_title'])}</b>",
+        f"<b>{esc(text['contact_subject'])}:</b> {esc(subject_label or subject)}",
     ]
     if name:
-        lines.append(f"<b>Name:</b> {esc(name)}")
+        lines.append(f"<b>{esc(text['contact_name'])}:</b> {esc(name)}")
     lines.extend(
         [
-            f"<b>Email:</b> {esc(email)}",
-            f"<b>Message:</b>\n{esc(message)}",
+            f"<b>{esc(text['contact_email'])}:</b> {esc(email)}",
+            f"<b>{esc(text['contact_message'])}:</b>\n{esc(message)}",
         ]
     )
     if locale:
-        lines.append(f"<b>Locale:</b> {esc(locale)}")
+        lines.append(f"<b>{esc(text['contact_locale'])}:</b> {esc(locale)}")
     return "\n".join(lines)
 
 
@@ -54,12 +65,12 @@ class TelegramClient:
     timeout: float = 10.0
     website_topic_id: int | None = None
 
-    async def send_contact(self, *, subject: str, name: str, email: str, message: str, locale: str = "") -> None:
+    async def send_contact(self, *, subject: str, name: str, email: str, message: str, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> None:
         if not self.bot_token or not self.chat_id:
             raise TelegramError("telegram is not configured")
         payload: dict[str, Any] = {
             "chat_id": self.chat_id,
-            "text": format_message(subject=subject, name=name, email=email, message=message, locale=locale),
+            "text": format_message(subject=subject, name=name, email=email, message=message, locale=locale, labels=labels, subject_label=subject_label),
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }

@@ -17,6 +17,7 @@ from .config import Settings
 from .rate_limit import RateLimitExceeded, RateLimiter
 from .relay import TelegramRelay
 from .process_lock import ProcessLock
+from .locales import Locales
 from .telegram import TelegramClient, TelegramError, TelegramRejectedError, TelegramTransportError
 
 logger = logging.getLogger("contact-relay")
@@ -92,6 +93,15 @@ def _client_ip(request: Request, trusted_proxy_ips: tuple[str, ...]) -> str:
     return peer
 
 
+def _request_language(value: str, languages: tuple[str, ...], default: str) -> str:
+    for item in value.split(","):
+        code = item.split(";", 1)[0].strip().lower()
+        for language in languages:
+            if code == language.lower() or code.split("-", 1)[0] == language.lower().split("-", 1)[0]:
+                return language
+    return default
+
+
 def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | None = None, telegram: TelegramClient | None = None, limiter: RateLimiter | None = None, on_polling_failure: Callable[[], None] | None = None) -> FastAPI:
     """Build the ASGI app; a server owner may request shutdown on polling failure.
 
@@ -100,6 +110,7 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
     callback, a failed background poller remains observable through healthz.
     """
     config = settings or Settings.from_env()
+    locales = Locales(config.locales_dir, config.languages, config.default_language)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -214,7 +225,12 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
         except RateLimitExceeded as exc:
             raise HTTPException(status_code=429, detail="rate limit exceeded", headers={"Retry-After": str(exc.retry_after)}) from exc
         try:
-            await app.state.telegram.send_contact(subject=payload.subject, name=payload.name, email=payload.email, message=payload.message, locale=request.headers.get("accept-language", ""))
+            language = _request_language(request.headers.get("accept-language", ""), config.languages, config.default_language)
+            labels = {key: locales.get(key, language, bot_name=config.bot_name) for key in (
+                "contact_title", "contact_subject", "contact_name", "contact_email", "contact_message", "contact_locale",
+            )}
+            subject_label = locales.get(f"contact_subject_{payload.subject}", language, bot_name=config.bot_name)
+            await app.state.telegram.send_contact(subject=payload.subject, name=payload.name, email=payload.email, message=payload.message, locale=language, labels=labels, subject_label=subject_label)
             app.state.limiter.commit(reservation)
         except TelegramRejectedError as exc:
             app.state.limiter.release(reservation)

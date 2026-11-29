@@ -11,6 +11,9 @@ MESSAGE_KEYS = frozenset({
     "hello", "help", "delivered", "blocked", "rate_limited", "delivery_failed", "unsupported_type", "unknown_command",
     "admin_banned", "admin_unbanned", "admin_closed", "admin_info", "admin_help", "admin_note_saved", "admin_delivery_failed", "admin_route_missing", "admin_reply_missing",
     "topic_name", "topic_header", "website_header", "system_started",
+    "contact_title", "contact_subject", "contact_name", "contact_email", "contact_message", "contact_locale",
+    "contact_subject_collaboration", "contact_subject_project", "contact_subject_research", "contact_subject_media",
+    "contact_subject_support", "contact_subject_question", "contact_subject_other",
 })
 FIELDS = frozenset({"bot_name", "name", "number", "user_id", "status", "retry_after"})
 

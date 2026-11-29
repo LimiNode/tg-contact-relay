@@ -153,6 +153,28 @@ def test_html_escaping():
     assert "&lt;x&gt;" in body and "&lt;script&gt;" in body and "A&amp;B" in body
     assert "<script>" not in body
 
+def test_contact_notification_uses_configured_labels_and_short_language(tmp_path):
+    client, telegram = make_client(tmp_path)
+    data = payload()
+    data["subject"] = "research"
+    response = client.post("/api/v1/contact", json=data, headers={"Accept-Language": "ru-RU,ru;q=0.9,en;q=0.7"})
+    assert response.status_code == 202
+    notification = telegram.messages[0]
+    assert notification["locale"] == "ru"
+    assert notification["subject_label"] == "Исследование"
+    assert notification["labels"]["contact_title"] == "Новое обращение"
+    assert notification["labels"]["contact_locale"] == "Язык"
+
+def test_format_message_uses_configured_contact_copy():
+    body = format_message(
+        subject="research", subject_label="Исследование", name="", email="a@example.org", message="тест", locale="ru",
+        labels={"contact_title": "Новое обращение", "contact_subject": "Тема", "contact_email": "Почта", "contact_message": "Сообщение", "contact_locale": "Язык", "contact_name": "Имя"},
+    )
+    assert "<b>Новое обращение</b>" in body
+    assert "<b>Тема:</b> Исследование" in body
+    assert "<b>Язык:</b> ru" in body
+    assert "<b>Имя:</b>" not in body
+
 def test_telegram_adapter_separates_rejection_from_transport(monkeypatch):
     class Response:
         def __init__(self, status_code, body): self.status_code = status_code; self.body = body
