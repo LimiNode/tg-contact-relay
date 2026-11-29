@@ -44,7 +44,9 @@ class TelegramRelay:
         self.store = store or ConversationStore(settings.database_path)
         self.store.bind_identity(settings.telegram_bot_token, self.admin_chat_id)
         self.locales = Locales(settings.locales_dir, settings.languages, settings.default_language)
-        self.bot = bot or Bot(settings.telegram_bot_token, session=AiohttpSession(timeout=settings.request_timeout_seconds))
+        # Long polling waits longer than a normal API request; keep the client
+        # timeout above the Bot API `getUpdates` wait interval.
+        self.bot = bot or Bot(settings.telegram_bot_token, session=AiohttpSession(timeout=max(settings.request_timeout_seconds, 30)))
         self._dialog_locks = defaultdict(asyncio.Lock)
         self._delivery_locks = defaultdict(asyncio.Lock)
         self._stopped = asyncio.Event()
