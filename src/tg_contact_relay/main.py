@@ -16,7 +16,7 @@ from .config import Settings
 from .rate_limit import RateLimitExceeded, RateLimiter
 from .relay import TelegramRelay
 from .process_lock import ProcessLock
-from .telegram import TelegramClient, TelegramError
+from .telegram import TelegramClient, TelegramError, TelegramRejectedError, TelegramTransportError
 
 logger = logging.getLogger("contact-relay")
 ALLOWED_SUBJECTS = {"collaboration", "project", "research", "media", "support", "question", "other"}
@@ -98,25 +98,52 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
     async def lifespan(_app: FastAPI):
         relay = None
         polling_task = None
+        stopping = False
+        _app.state.polling_status = "starting" if config.telegram_polling_enabled else "disabled"
+        _app.state.polling_error = None
+
+        async def run_polling() -> None:
+            try:
+                await relay.run(validated=True, locked=True)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                _app.state.polling_status = "failed"
+                _app.state.polling_error = type(exc).__name__
+                logger.exception("Telegram polling failed")
+            else:
+                if not stopping:
+                    _app.state.polling_status = "stopped"
+                    _app.state.polling_error = "polling stopped unexpectedly"
+                    logger.error("Telegram polling stopped unexpectedly")
+
         lock = ProcessLock(config.database_path)
-        lock.__enter__()
         try:
             if config.telegram_polling_enabled:
                 if config.missing_secrets():
                     raise RuntimeError("Required instance configuration is missing")
+                lock.__enter__()
                 relay = TelegramRelay(config)
                 await relay.validate_telegram()
-                polling_task = asyncio.create_task(relay.run(validated=True, locked=True), name="telegram-polling")
+                polling_task = asyncio.create_task(run_polling(), name="telegram-polling")
                 _app.state.relay = relay
+                _app.state.polling_status = "running"
+        except Exception as exc:
+            _app.state.polling_status = "failed" if config.telegram_polling_enabled else "disabled"
+            _app.state.polling_error = type(exc).__name__
+            logger.exception("Contact Relay lifecycle startup failed")
+        try:
             yield
         finally:
+            stopping = True
             if polling_task:
                 polling_task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
                     await polling_task
             if relay:
                 await relay.stop()
-            lock.__exit__(None, None, None)
+            if lock.acquired:
+                lock.__exit__(None, None, None)
 
     app = FastAPI(title="Contact Relay", version="0.1.0", docs_url=None, redoc_url=None, lifespan=lifespan)
     if config.allowed_origins:
@@ -142,8 +169,13 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
         app.state.limiter = RateLimiter(config.database_path, config.rate_limit_secret, max_requests=config.rate_limit_max_requests, window_seconds=config.rate_limit_window_seconds, global_per_day=config.global_rate_limit_per_day, incoming_limit=config.incoming_rate_limit, incoming_window_seconds=config.incoming_rate_window_seconds)
 
     @app.get("/healthz")
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+    async def healthz():
+        status = getattr(app.state, "polling_status", "disabled")
+        if config.telegram_polling_enabled and status != "running":
+            return JSONResponse(status_code=503, content={"status": "degraded", "polling": status, "error": getattr(app.state, "polling_error", None)})
+        if not config.telegram_polling_enabled:
+            return {"status": "ok"}
+        return {"status": "ok", "polling": "running"}
 
     async def contact(payload: ContactPayload, request: Request) -> dict[str, str]:
         if config.missing_secrets():
@@ -174,10 +206,21 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
         try:
             await app.state.telegram.send_contact(subject=payload.subject, name=payload.name, email=payload.email, message=payload.message, locale=request.headers.get("accept-language", ""))
             app.state.limiter.commit(reservation)
-        except TelegramError as exc:
+        except TelegramRejectedError as exc:
             app.state.limiter.release(reservation)
-            logger.warning("Telegram delivery failed")
-            raise HTTPException(status_code=503, detail="message delivery temporarily unavailable") from exc
+            logger.warning("Telegram rejected contact message")
+            raise HTTPException(status_code=502, detail="Telegram rejected the message") from exc
+        except TelegramTransportError as exc:
+            # A transport failure can happen after Telegram accepted the
+            # message. Keep the reservation and do not suggest an automatic
+            # retry that could create a duplicate.
+            app.state.limiter.commit(reservation)
+            logger.warning("Telegram contact delivery outcome is uncertain")
+            raise HTTPException(status_code=503, detail="delivery status is uncertain; do not retry automatically") from exc
+        except TelegramError as exc:
+            app.state.limiter.commit(reservation)
+            logger.warning("Telegram contact delivery failed with unknown outcome")
+            raise HTTPException(status_code=503, detail="delivery status is uncertain; do not retry automatically") from exc
         return {"status": "accepted"}
 
     if config.web_contact_api:

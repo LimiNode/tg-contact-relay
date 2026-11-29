@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
+import pytest
 
 from aiogram.enums import ChatType
 
@@ -16,6 +17,7 @@ class FakeBot:
         self.next_topic = 700
         self.next_message = 100
         self.calls = []
+        self.album_result = None
         self.session = SimpleNamespace(close=self._close)
 
     async def _close(self):
@@ -34,6 +36,12 @@ class FakeBot:
         self.calls.append(("copy_message", kwargs))
         self.next_message += 1
         return SimpleNamespace(message_id=self.next_message)
+
+    async def copy_messages(self, **kwargs):
+        self.calls.append(("copy_messages", kwargs))
+        count = len(kwargs["message_ids"]) if self.album_result is None else self.album_result
+        self.next_message += count
+        return [SimpleNamespace(message_id=self.next_message - count + index + 1) for index in range(count)]
 
     async def reopen_forum_topic(self, **kwargs):
         self.calls.append(("reopen_forum_topic", kwargs))
@@ -87,3 +95,92 @@ def test_two_way_topic_routing_and_persistent_reply_route(tmp_path):
     assert copies[1]["chat_id"] == 9 and copies[1]["from_chat_id"] == -1001
     assert copies[0]["message_thread_id"] == relay.store.get_dialog(9).thread_id
     assert "message_thread_id" not in copies[1]
+
+
+def test_album_claim_is_atomic_and_replay_cannot_partially_reserve(tmp_path):
+    store = ConversationStore(tmp_path / "relay.sqlite3")
+
+    assert store.claim_deliveries(9, [10, 11, 12], -1001) is True
+    assert store.delivery_records() == [
+        (9, 10, -1001, "sending"),
+        (9, 11, -1001, "sending"),
+        (9, 12, -1001, "sending"),
+    ]
+
+    # A duplicate/replayed batch must not claim a subset or create a second
+    # state transition for the remaining items.
+    assert store.claim_deliveries(9, [11, 12, 13], -1001) is False
+    assert store.delivery_records() == [
+        (9, 10, -1001, "sending"),
+        (9, 11, -1001, "sending"),
+        (9, 12, -1001, "sending"),
+    ]
+
+
+def test_delivery_state_contract_and_recovery_listing(tmp_path):
+    store = ConversationStore(tmp_path / "relay.sqlite3")
+    assert store.claim_delivery(9, 10, -1001) is True
+    assert store.delivery_state(9, 10, -1001, "uncertain") is True
+    assert store.delivery_records(state="uncertain") == [(9, 10, -1001, "uncertain")]
+    assert store.delivery_state(9, 10, -1001, "delivered") is True
+    with pytest.raises(ValueError, match="invalid delivery transition"):
+        store.delivery_state(9, 10, -1001, "uncertain")
+    assert store.claim_delivery(9, 11, -1001) is True
+    assert store.delivery_state(9, 11, -1001, "uncertain") is True
+    assert store.retry_delivery(9, 11, -1001) is True
+    assert store.delivery_records(state="uncertain") == []
+    assert store.delivery_state(9, 999, -1001, "delivered") is False
+    try:
+        store.delivery_state(9, 10, -1001, "retry")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown delivery state was accepted")
+
+
+def test_partial_album_marks_every_claim_uncertain(tmp_path):
+    bot = FakeBot()
+    bot.album_result = 1
+    store = ConversationStore(tmp_path / "relay.sqlite3")
+    relay = TelegramRelay(settings(tmp_path / "relay.sqlite3"), bot=bot, store=store)
+    dialog = store.create_dialog(9, 701)
+    album = [
+        FakeMessage(chat_id=9, user_id=9, message_id=10, text=""),
+        FakeMessage(chat_id=9, user_id=9, message_id=11, text=""),
+        FakeMessage(chat_id=9, user_id=9, message_id=12, text=""),
+    ]
+
+    async def run():
+        try:
+            await relay._deliver(album[0], dialog, admin=False, album=album)
+        except Exception as exc:
+            assert type(exc).__name__ == "RelayUnavailable"
+        await relay.stop()
+
+    asyncio.run(run())
+    assert store.delivery_records(state="uncertain") == [
+        (9, 10, -1001, "uncertain"),
+        (9, 11, -1001, "uncertain"),
+        (9, 12, -1001, "uncertain"),
+    ]
+
+
+def test_transport_failure_is_recorded_as_uncertain(tmp_path):
+    class BrokenBot(FakeBot):
+        async def copy_message(self, **kwargs):
+            raise OSError("connection reset after request")
+
+    store = ConversationStore(tmp_path / "relay.sqlite3")
+    relay = TelegramRelay(settings(tmp_path / "relay.sqlite3"), bot=BrokenBot(), store=store)
+    dialog = store.create_dialog(9, 701)
+    message = FakeMessage(chat_id=9, user_id=9, message_id=10, text="hello")
+
+    async def run():
+        try:
+            await relay._deliver(message, dialog, admin=False)
+        except OSError:
+            pass
+        await relay.stop()
+
+    asyncio.run(run())
+    assert store.delivery_records(state="uncertain") == [(9, 10, -1001, "uncertain")]

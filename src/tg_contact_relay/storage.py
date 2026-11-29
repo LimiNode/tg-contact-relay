@@ -24,6 +24,12 @@ class Dialog:
 
 
 class ConversationStore:
+    DELIVERY_STATES = frozenset({"sending", "delivered", "uncertain"})
+    DELIVERY_TRANSITIONS = {
+        "sending": frozenset({"delivered", "uncertain"}),
+        "uncertain": frozenset({"delivered"}),
+        "delivered": frozenset(),
+    }
     def __init__(self, database_path: str | Path) -> None:
         self.path = Path(database_path).expanduser()
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -80,7 +86,7 @@ class ConversationStore:
                     source_chat_id INTEGER NOT NULL,
                     source_message_id INTEGER NOT NULL,
                     target_chat_id INTEGER NOT NULL,
-                    state TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK(state IN ('sending', 'delivered', 'uncertain')),
                     PRIMARY KEY(source_chat_id, source_message_id, target_chat_id)
                 );
                 """
@@ -229,12 +235,86 @@ class ConversationStore:
             return True
 
     def claim_delivery(self, source_chat: int, source_message: int, target_chat: int) -> bool:
-        # Retain a pre-send claim after an ambiguous error or crash. It must be
-        # reconciled manually rather than risk sending the same message twice.
+        """Claim one source message for delivery.
+
+        A claim is deliberately retained after an ambiguous error or crash. It
+        must be reconciled manually rather than risk sending the same message
+        twice.  Albums should use :meth:`claim_deliveries` so the whole batch
+        is reserved in one transaction.
+        """
+        return self.claim_deliveries(source_chat, (source_message,), target_chat)
+
+    def claim_deliveries(self, source_chat: int, source_messages: tuple[int, ...] | list[int], target_chat: int) -> bool:
+        """Atomically reserve every message in a delivery batch.
+
+        If even one source message has already been claimed, no row is added.
+        This prevents a partially claimed media group from becoming
+        permanently undeliverable when a replay arrives after a crash or
+        duplicate update.
+        """
+        messages = tuple(dict.fromkeys(int(message_id) for message_id in source_messages))
+        if not messages:
+            return False
+        source_chat = int(source_chat)
+        target_chat = int(target_chat)
         with self._lock, self._connect() as conn:
-            result = conn.execute("INSERT OR IGNORE INTO relay_deliveries VALUES (?, ?, ?, 'sending')", (source_chat, source_message, target_chat))
+            conn.execute("BEGIN IMMEDIATE")
+            placeholders = ",".join("?" for _ in messages)
+            existing = conn.execute(
+                f"SELECT source_message_id FROM relay_deliveries WHERE source_chat_id = ? AND target_chat_id = ? AND source_message_id IN ({placeholders}) LIMIT 1",
+                (source_chat, target_chat, *messages),
+            ).fetchone()
+            if existing is not None:
+                conn.rollback()
+                return False
+            now = time.time()
+            conn.executemany(
+                "INSERT INTO relay_deliveries(source_chat_id, source_message_id, target_chat_id, state) VALUES (?, ?, ?, 'sending')",
+                ((source_chat, message_id, target_chat) for message_id in messages),
+            )
+            conn.commit()
+            return True
+
+    def delivery_state(self, source_chat: int, source_message: int, target_chat: int, state: str) -> bool:
+        if state not in self.DELIVERY_STATES:
+            raise ValueError(f"invalid delivery state: {state}")
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT state FROM relay_deliveries WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ?",
+                (int(source_chat), int(source_message), int(target_chat)),
+            ).fetchone()
+            if row is None:
+                return False
+            current = str(row[0])
+            if state == current:
+                return True
+            if state not in self.DELIVERY_TRANSITIONS[current]:
+                raise ValueError(f"invalid delivery transition: {current} -> {state}")
+            result = conn.execute("UPDATE relay_deliveries SET state = ? WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ?", (state, int(source_chat), int(source_message), int(target_chat)))
             return result.rowcount == 1
 
-    def delivery_state(self, source_chat: int, source_message: int, target_chat: int, state: str) -> None:
+    def retry_delivery(self, source_chat: int, source_message: int, target_chat: int) -> bool:
+        """Explicitly release an unresolved claim for a supervised retry.
+
+        This operation is intentionally destructive to the claim and is never
+        called by the polling loop.  The operator must first verify in
+        Telegram that the message was not delivered, then ask the sender to
+        submit it again (or use an external replay tool).
+        """
         with self._lock, self._connect() as conn:
-            conn.execute("UPDATE relay_deliveries SET state = ? WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ?", (state, source_chat, source_message, target_chat))
+            result = conn.execute(
+                "DELETE FROM relay_deliveries WHERE source_chat_id = ? AND source_message_id = ? AND target_chat_id = ? AND state IN ('sending', 'uncertain')",
+                (int(source_chat), int(source_message), int(target_chat)),
+            )
+            return result.rowcount == 1
+
+    def delivery_records(self, *, state: str | None = None) -> list[tuple[int, int, int, str]]:
+        """Return delivery claims for operator recovery and diagnostics."""
+        if state is not None and state not in self.DELIVERY_STATES:
+            raise ValueError(f"invalid delivery state: {state}")
+        with self._lock, self._connect() as conn:
+            if state is None:
+                rows = conn.execute("SELECT source_chat_id, source_message_id, target_chat_id, state FROM relay_deliveries ORDER BY source_chat_id, source_message_id").fetchall()
+            else:
+                rows = conn.execute("SELECT source_chat_id, source_message_id, target_chat_id, state FROM relay_deliveries WHERE state = ? ORDER BY source_chat_id, source_message_id", (state,)).fetchall()
+        return [(int(row[0]), int(row[1]), int(row[2]), str(row[3])) for row in rows]

@@ -6,8 +6,10 @@ from fastapi.testclient import TestClient
 from tg_contact_relay.captcha import CaptchaError
 from tg_contact_relay.config import Settings
 from tg_contact_relay.main import create_app
+import tg_contact_relay.main as main_module
 from tg_contact_relay.rate_limit import RateLimitExceeded, RateLimiter
-from tg_contact_relay.telegram import TelegramError, format_message
+from tg_contact_relay.telegram import TelegramError, TelegramRejectedError, TelegramTransportError, format_message
+from tg_contact_relay.telegram import TelegramClient
 from tg_contact_relay.storage import ConversationStore
 
 class FakeCaptcha:
@@ -17,9 +19,9 @@ class FakeCaptcha:
         self.tokens.add(token); return True
 
 class FakeTelegram:
-    def __init__(self, fail=False): self.messages = []; self.fail = fail
+    def __init__(self, fail=False, error=TelegramError): self.messages = []; self.fail = fail; self.error = error
     async def send_contact(self, **kwargs):
-        if self.fail: raise TelegramError("offline")
+        if self.fail: raise self.error("offline")
         self.messages.append(kwargs)
 
 class RejectCaptcha(FakeCaptcha):
@@ -37,6 +39,37 @@ def payload(token="token"):
 def test_health_does_not_expose_secrets(tmp_path):
     client, _ = make_client(tmp_path)
     assert client.get("/healthz").json() == {"status": "ok"}
+
+def test_health_is_degraded_when_required_polling_stops(tmp_path, monkeypatch):
+    settings = replace(Settings.from_env(), telegram_bot_token="token", telegram_chat_id="chat", telegram_admin_chat_id="chat", telegram_admin_user_ids=(42,), telegram_website_topic_id=42, telegram_polling_enabled=True, turnstile_secret_key="secret", rate_limit_secret="test-secret", database_path=str(tmp_path / "relay.sqlite3"), allowed_origins=(), trusted_proxy_ips=(), web_contact_api=True, captcha_enabled=False)
+
+    class StoppedRelay:
+        def __init__(self, settings): pass
+        async def validate_telegram(self): pass
+        async def run(self, **kwargs): return
+        async def stop(self): pass
+
+    monkeypatch.setattr(main_module, "TelegramRelay", StoppedRelay)
+    with TestClient(create_app(settings, telegram=FakeTelegram())) as client:
+        response = client.get("/healthz")
+        assert response.status_code == 503
+        assert response.json()["status"] == "degraded"
+        assert response.json()["polling"] == "stopped"
+
+def test_health_is_degraded_when_polling_crashes(tmp_path, monkeypatch):
+    settings = replace(Settings.from_env(), telegram_bot_token="token", telegram_chat_id="chat", telegram_admin_chat_id="chat", telegram_admin_user_ids=(42,), telegram_website_topic_id=42, telegram_polling_enabled=True, turnstile_secret_key="secret", rate_limit_secret="test-secret", database_path=str(tmp_path / "relay.sqlite3"), allowed_origins=(), trusted_proxy_ips=(), web_contact_api=True, captcha_enabled=False)
+
+    class CrashedRelay:
+        def __init__(self, settings): pass
+        async def validate_telegram(self): pass
+        async def run(self, **kwargs): raise RuntimeError("fault injection")
+        async def stop(self): pass
+
+    monkeypatch.setattr(main_module, "TelegramRelay", CrashedRelay)
+    with TestClient(create_app(settings, telegram=FakeTelegram())) as client:
+        response = client.get("/healthz")
+        assert response.status_code == 503
+        assert response.json()["polling"] == "failed"
 
 def test_valid_request_and_captcha_replay(tmp_path):
     client, telegram = make_client(tmp_path)
@@ -84,11 +117,19 @@ def test_forwarded_for_is_used_only_from_trusted_proxy(tmp_path):
     assert telegram.messages[0].get("ip", "127.0.0.1") == "127.0.0.1"
 
 def test_telegram_failure_releases_reservation(tmp_path):
-    client, _ = make_client(tmp_path, max_requests=1, telegram=FakeTelegram(fail=True))
-    assert client.post("/api/v1/contact", json=payload()).status_code == 503
+    client, _ = make_client(tmp_path, max_requests=1, telegram=FakeTelegram(fail=True, error=TelegramRejectedError))
+    assert client.post("/api/v1/contact", json=payload()).status_code == 502
     # A later delivery can reserve the released slot.
     client2, _ = make_client(tmp_path, max_requests=1)
     assert client2.post("/api/v1/contact", json=payload("retry")).status_code == 202
+
+def test_telegram_transport_failure_is_uncertain_and_not_retried_automatically(tmp_path):
+    client, _ = make_client(tmp_path, max_requests=1, telegram=FakeTelegram(fail=True, error=TelegramTransportError))
+    response = client.post("/api/v1/contact", json=payload())
+    assert response.status_code == 503
+    assert "uncertain" in response.json()["detail"]
+    client2, _ = make_client(tmp_path, max_requests=1)
+    assert client2.post("/api/v1/contact", json=payload("retry")).status_code == 429
 
 def test_cors_is_limited_to_configured_origin(tmp_path):
     client, _ = make_client(tmp_path)
@@ -111,6 +152,38 @@ def test_html_escaping():
     body = format_message(subject="<x>", name="A&B", email="a@example.org", message="<script>")
     assert "&lt;x&gt;" in body and "&lt;script&gt;" in body and "A&amp;B" in body
     assert "<script>" not in body
+
+def test_telegram_adapter_separates_rejection_from_transport(monkeypatch):
+    class Response:
+        def __init__(self, status_code, body): self.status_code = status_code; self.body = body
+        def json(self): return self.body
+
+    class Client:
+        response = Response(400, {"ok": False, "description": "Bad Request"})
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def post(self, *args, **kwargs): return self.response
+
+    import tg_contact_relay.telegram as telegram_module
+    monkeypatch.setattr(telegram_module.httpx, "AsyncClient", lambda **kwargs: Client())
+    client = TelegramClient("token", "chat")
+    import asyncio
+    try:
+        asyncio.run(client.send_contact(subject="x", name="", email="a@b.test", message="m"))
+    except TelegramRejectedError:
+        pass
+    else:
+        raise AssertionError("Telegram rejection was not classified")
+
+    class ServerErrorClient(Client):
+        response = Response(503, {"not": "safe to interpret"})
+    monkeypatch.setattr(telegram_module.httpx, "AsyncClient", lambda **kwargs: ServerErrorClient())
+    try:
+        asyncio.run(client.send_contact(subject="x", name="", email="a@b.test", message="m"))
+    except TelegramTransportError:
+        pass
+    else:
+        raise AssertionError("Telegram transport uncertainty was not classified")
 
 def test_conversation_routes_and_update_dedup_persist(tmp_path):
     path = tmp_path / "routes.sqlite3"

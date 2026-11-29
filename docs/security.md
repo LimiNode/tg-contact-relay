@@ -6,7 +6,10 @@
   administrator ID.
 - Web IPs are stored only as HMAC digests; message contents are not persisted.
 - The relay avoids blind retries after ambiguous Telegram sends. Exactly-once
-  delivery cannot be guaranteed by the Bot API.
-- Media groups are copied item by item without downloading files; Telegram may
-  display them as separate messages.
+  delivery cannot be guaranteed by the Bot API. Unresolved claims are listed
+  by `tg-contact-relay-recover`; only an operator can mark one delivered or
+  release it for a supervised retry.
+- Media groups are copied with `copyMessages` without downloading files. A
+  partial or skipped batch is recorded as unresolved and never mapped by
+  guessing message pairs.
 - SQLite is intended for independent low-volume instances.

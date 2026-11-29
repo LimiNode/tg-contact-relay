@@ -171,7 +171,7 @@ class TelegramRelay:
                 await self._notice(message, "rate_limited")
                 return
             await self._deliver(message, dialog, admin=False, album=album)
-        except (TelegramAPIError, OSError):
+        except (TelegramAPIError, OSError, asyncio.TimeoutError):
             logger.warning("User delivery failed (%s)", "Telegram/API")
             await self._notice(message, "delivery_failed")
 
@@ -226,7 +226,7 @@ class TelegramRelay:
             return
         try:
             await self._deliver(message, dialog, admin=True, album=album)
-        except TelegramAPIError:
+        except (TelegramAPIError, OSError, asyncio.TimeoutError):
             logger.warning("Operator delivery failed")
             await self._notice(message, "admin_delivery_failed")
 
@@ -243,8 +243,10 @@ class TelegramRelay:
             # delivery target but omit a quoted reply rather than guessing a
             # message pair that does not exist.
         messages = sorted(album or [message], key=lambda item: item.message_id)
-        claims = [self.store.claim_delivery(message.chat.id, item.message_id, target) for item in messages]
-        if not all(claims):
+        # Reserve a whole album atomically.  Claiming items one by one leaves
+        # a partial `sending` set when a duplicate update or crash interrupts
+        # the loop, permanently suppressing the rest of the album.
+        if not self.store.claim_deliveries(message.chat.id, [item.message_id for item in messages], target):
             # A replay of a partial album cannot be mapped safely.
             return
         kwargs = dict(chat_id=target, from_chat_id=message.chat.id)
@@ -281,9 +283,13 @@ class TelegramRelay:
                 self.store.delivery_state(message.chat.id, item.message_id, target, "delivered")
             if not admin:
                 await self._notice(message, "delivered")
-        except (TelegramAPIError, RelayUnavailable):
+        except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable):
             for item in messages:
-                self.store.delivery_state(message.chat.id, item.message_id, target, "uncertain")
+                # A later SQLite failure can occur after an earlier item has
+                # already been recorded as delivered. Preserve that definite
+                # outcome and only downgrade still-sending claims.
+                with suppress(ValueError):
+                    self.store.delivery_state(message.chat.id, item.message_id, target, "uncertain")
             raise
 
     async def validate_telegram(self):
@@ -325,7 +331,7 @@ class TelegramRelay:
                         if not all(self.store.has_update(item.update_id) for item in group):
                             try:
                                 await self._handle_message(update.message, [item.message for item in group] if len(group) > 1 else None)
-                            except (TelegramAPIError, RelayUnavailable):
+                            except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable):
                                 logger.warning("Update delivery failed; not automatically retried")
                             for item in group:
                                 self.store.remember_update(item.update_id)

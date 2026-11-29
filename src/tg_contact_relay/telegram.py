@@ -9,7 +9,21 @@ import httpx
 
 
 class TelegramError(RuntimeError):
-    """Telegram rejected the message or could not be reached."""
+    """A Telegram delivery did not produce a confirmed success."""
+
+    definite = False
+
+
+class TelegramRejectedError(TelegramError):
+    """Telegram returned a definite rejection."""
+
+    definite = True
+
+
+class TelegramTransportError(TelegramError):
+    """The request outcome is unknown because the transport failed."""
+
+    definite = False
 
 
 def format_message(*, subject: str, name: str, email: str, message: str, locale: str = "") -> str:
@@ -55,10 +69,16 @@ class TelegramClient:
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.post(url, json=payload)
-                response.raise_for_status()
-                result = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise TelegramError("telegram request failed") from exc
+        except httpx.HTTPError as exc:
+            raise TelegramTransportError("telegram transport failed") from exc
+        if response.status_code >= 500:
+            raise TelegramTransportError("telegram server response was inconclusive")
+        if response.status_code >= 400:
+            raise TelegramRejectedError("telegram rejected the message")
+        try:
+            result = response.json()
+        except ValueError as exc:
+            raise TelegramTransportError("telegram returned an invalid response") from exc
         if not isinstance(result, dict) or result.get("ok") is not True:
             description = result.get("description", "unknown Telegram error") if isinstance(result, dict) else "invalid Telegram response"
-            raise TelegramError(str(description))
+            raise TelegramRejectedError(str(description))

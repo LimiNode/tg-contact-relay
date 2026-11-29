@@ -28,11 +28,18 @@ messages per day in the example). When a user is limited, the bot reports the
 remaining wait time. Operators can block and unblock a dialog with `/ban` and
 `/unban` in its forum topic.
 
-Media groups are copied item by item without downloading files. Telegram may
-display those items as separate messages rather than one album. Exactly-once
-delivery cannot be guaranteed across an arbitrary network failure; the relay
-avoids blind retries and persists enough route state to make normal restarts
-safe.
+Media groups are copied with `copyMessages` without downloading files. If
+Telegram skips an item, the whole batch is recorded as unresolved instead of
+inventing message routes. Exactly-once delivery cannot be guaranteed across
+an arbitrary network failure; the relay avoids blind retries and persists
+enough delivery state to make normal restarts safe.
+
+If a crash or transport failure leaves a delivery unresolved, inspect it with
+`tg-contact-relay-recover --database /path/to/relay.sqlite3 list` (pay
+attention to `sending` and `uncertain`). After checking Telegram manually, use `resolve ... --action
+mark-delivered` when it arrived, or `--action retry` to release the claim and
+ask the sender to submit the message again. The relay never retries an
+uncertain delivery automatically.
 
 ## Quick start
 

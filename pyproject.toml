@@ -24,6 +24,7 @@ test = ["pytest>=8,<9", "pytest-asyncio>=0.24,<1"]
 
 [project.scripts]
 tg-contact-relay = "tg_contact_relay.cli:main"
+tg-contact-relay-recover = "tg_contact_relay.recovery:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
