@@ -27,3 +27,10 @@ than `forwardMessage`, keeps operator identity private.
 HTTP delivery currently has no durable outbox or per-request reconciliation
 journal. A rate-limit reservation only counts an attempt and cannot be used
 to determine whether a particular inquiry arrived.
+
+Contact notification copy is instance configuration. Each locale file defines
+`contact_title`, `contact_subject`, `contact_name`, `contact_email`,
+`contact_message`, `contact_locale` and one `contact_subject_*` label for every
+allowed form subject. The API chooses the configured language from the first
+matching `Accept-Language` range and passes only the short code (`ru`, `en`)
+to Telegram; it never prints the raw browser header.

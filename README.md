@@ -22,6 +22,8 @@ Current release candidate: **v0.1.0-beta.1** (not yet published).
 - Admin allowlist and `/info`, `/ban`, `/unban`, `/close` commands.
 - Separate website and system topics.
 - YAML behavior configuration, environment-only secrets, and YAML locales.
+- Contact notification labels and subject names are configurable in each
+  locale file, including the language label shown in the Website topic.
 
 Telegram user flood protection has two independent configurable windows:
 `rate_limit.messages`/`window_seconds` (three messages per minute in the
