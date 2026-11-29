@@ -121,6 +121,10 @@ def test_conversation_routes_and_update_dedup_persist(tmp_path):
     store.add_route(admin_message_id=77, user_message_id=88, user_id=dialog.user_id, thread_id=dialog.thread_id)
     assert store.route_for_admin_message(77) == (dialog.user_id, 88, 1234)
     assert store.route_for_user_message(dialog.user_id, 88) == (dialog.user_id, 77, 1234)
+    other = store.create_dialog(2**40 + 1, 1235)
+    store.add_route(admin_message_id=78, user_message_id=88, user_id=other.user_id, thread_id=other.thread_id)
+    assert store.route_for_user_message(dialog.user_id, 88) == (dialog.user_id, 77, 1234)
+    assert store.route_for_user_message(other.user_id, 88) == (other.user_id, 78, 1235)
     assert store.remember_update(10) is True
     assert store.remember_update(10) is False
     store2 = ConversationStore(path)
