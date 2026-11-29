@@ -216,9 +216,10 @@ class TelegramRelay:
             route = self.store.route_for_admin_message(source_reply.message_id) if admin else self.store.route_for_user_message(dialog.user_id, source_reply.message_id)
             if route and (route[0] != dialog.user_id or route[2] != dialog.thread_id):
                 route = None
-            if admin and not route:
-                await self._notice(message, "admin_reply_missing")
-                return
+            # The topic itself is an unambiguous route. If an operator replies
+            # to the topic header or another bot/service message, preserve the
+            # delivery target but omit a quoted reply rather than guessing a
+            # message pair that does not exist.
         messages = sorted(album or [message], key=lambda item: item.message_id)
         claims = [self.store.claim_delivery(message.chat.id, item.message_id, target) for item in messages]
         if not all(claims):
@@ -310,8 +311,8 @@ class TelegramRelay:
                     raise RelayUnavailable("Another polling consumer or webhook owns this bot") from None
                 except TelegramRetryAfter as exc:
                     await asyncio.sleep(min(exc.retry_after, 60))
-                except TelegramAPIError:
-                    logger.warning("Polling temporarily unavailable")
+                except TelegramAPIError as exc:
+                    logger.warning("Polling temporarily unavailable: %s", type(exc).__name__)
                     await asyncio.sleep(2)
 
     async def stop(self):
