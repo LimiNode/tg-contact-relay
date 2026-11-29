@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import hashlib
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -174,19 +175,29 @@ class ConversationStore:
             return conn.execute("SELECT 1 FROM relay_updates WHERE update_id = ?", (int(update_id),)).fetchone() is not None
 
     def allow_user_message(self, user_id: int, *, limit: int, window_seconds: int) -> bool:
-        if limit <= 0:
-            return True
+        return self.reserve_user_message(user_id, ((limit, window_seconds),)) is None
+
+    def reserve_user_message(self, user_id: int, limits: tuple[tuple[int, int], ...]) -> int | None:
+        """Atomically consume one message slot; return retry seconds when blocked."""
+        limits = tuple((int(limit), int(window)) for limit, window in limits if limit > 0 and window > 0)
+        if not limits:
+            return None
         now = time.time()
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            conn.execute("DELETE FROM relay_user_events WHERE created_at <= ?", (now - window_seconds,))
-            count = conn.execute("SELECT COUNT(*) FROM relay_user_events WHERE user_id = ?", (int(user_id),)).fetchone()[0]
-            if count >= limit:
+            conn.execute("DELETE FROM relay_user_events WHERE created_at <= ?", (now - max(window for _, window in limits),))
+            retry_after = 0
+            for limit, window in limits:
+                count = conn.execute("SELECT COUNT(*) FROM relay_user_events WHERE user_id = ? AND created_at > ?", (int(user_id), now - window)).fetchone()[0]
+                if count >= limit:
+                    oldest = conn.execute("SELECT MIN(created_at) FROM relay_user_events WHERE user_id = ? AND created_at > ?", (int(user_id), now - window)).fetchone()[0]
+                    retry_after = max(retry_after, math.ceil(oldest + window - now))
+            if retry_after:
                 conn.rollback()
-                return False
+                return max(1, retry_after)
             conn.execute("INSERT INTO relay_user_events(user_id, created_at) VALUES (?, ?)", (int(user_id), now))
             conn.commit()
-            return True
+            return None
 
     def close(self) -> None:
         return None

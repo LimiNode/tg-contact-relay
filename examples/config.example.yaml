@@ -14,8 +14,10 @@ features:
   captcha: true # verification for the public website form
 
 rate_limit:
-  messages: 10
+  messages: 3 # per-minute limit
   window_seconds: 60
+  daily_messages: 20
+  daily_window_seconds: 86400
   max_topic_creations: 10
   topic_creation_window_seconds: 60
   queue_limit: 100

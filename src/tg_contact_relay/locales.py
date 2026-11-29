@@ -12,7 +12,7 @@ MESSAGE_KEYS = frozenset({
     "admin_banned", "admin_unbanned", "admin_closed", "admin_info", "admin_help", "admin_note_saved", "admin_delivery_failed", "admin_route_missing", "admin_reply_missing",
     "topic_name", "topic_header", "website_header", "system_started",
 })
-FIELDS = frozenset({"bot_name", "name", "number", "user_id", "status"})
+FIELDS = frozenset({"bot_name", "name", "number", "user_id", "status", "retry_after"})
 
 
 class Locales:

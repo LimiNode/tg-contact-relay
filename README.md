@@ -21,6 +21,13 @@ The code is MIT licensed.
 - Separate website and system topics.
 - YAML behavior configuration, environment-only secrets, and YAML locales.
 
+Telegram user flood protection has two independent configurable windows:
+`rate_limit.messages`/`window_seconds` (three messages per minute in the
+example) and `rate_limit.daily_messages`/`daily_window_seconds` (twenty
+messages per day in the example). When a user is limited, the bot reports the
+remaining wait time. Operators can block and unblock a dialog with `/ban` and
+`/unban` in its forum topic.
+
 Media groups are copied item by item without downloading files. Telegram may
 display those items as separate messages rather than one album. Exactly-once
 delivery cannot be guaranteed across an arbitrary network failure; the relay

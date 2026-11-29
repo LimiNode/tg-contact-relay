@@ -50,7 +50,7 @@ _SCHEMA = {
     "instance": {"name"},
     "bot": {"name", "default_language", "languages"},
     "features": {"telegram_relay", "web_contact_api", "forum_topics", "attachments", "captcha"},
-    "rate_limit": {"messages", "window_seconds", "max_topic_creations", "topic_creation_window_seconds", "queue_limit"},
+    "rate_limit": {"messages", "window_seconds", "daily_messages", "daily_window_seconds", "max_topic_creations", "topic_creation_window_seconds", "queue_limit"},
     "web_rate_limit": {"messages", "window_seconds", "global_per_day", "incoming_requests", "incoming_window_seconds"},
     "http": {"host", "port", "allowed_origins", "trusted_proxy_ips", "request_timeout_seconds", "max_request_bytes"},
     "captcha": {"expected_hostname", "expected_action"},
@@ -133,6 +133,10 @@ class Settings:
     telegram_polling_enabled: bool = False
     telegram_user_rate_limit: int = 10
     telegram_user_rate_window_seconds: int = 60
+    telegram_user_daily_limit: int = 20
+    telegram_user_daily_window_seconds: int = 86400
+    telegram_user_minute_limit: int = 3
+    telegram_user_minute_window_seconds: int = 60
     turnstile_secret_key: str = ""
     turnstile_expected_hostname: str = ""
     turnstile_expected_action: str = "contact"
@@ -238,6 +242,10 @@ class Settings:
             telegram_website_topic_id=website, telegram_system_topic_id=system, telegram_polling_enabled=features["telegram_relay"],
             telegram_user_rate_limit=_positive(rate.get("messages", 10), "rate_limit.messages"),
             telegram_user_rate_window_seconds=_positive(rate.get("window_seconds", 60), "rate_limit.window_seconds"),
+            telegram_user_daily_limit=_positive(rate.get("daily_messages", 20), "rate_limit.daily_messages"),
+            telegram_user_daily_window_seconds=_positive(rate.get("daily_window_seconds", 86400), "rate_limit.daily_window_seconds"),
+            telegram_user_minute_limit=_positive(rate.get("messages", 3), "rate_limit.messages"),
+            telegram_user_minute_window_seconds=_positive(rate.get("window_seconds", 60), "rate_limit.window_seconds"),
             turnstile_secret_key=env.get("TURNSTILE_SECRET_KEY", "").strip(),
             turnstile_expected_hostname=_string(captcha.get("expected_hostname", ""), "captcha.expected_hostname", allow_empty=True),
             turnstile_expected_action=_string(captcha.get("expected_action", "contact"), "captcha.expected_action"),

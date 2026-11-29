@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections import defaultdict
 from contextlib import suppress, nullcontext
 from typing import Any
@@ -53,7 +54,7 @@ class TelegramRelay:
         self._pending = 0
 
     def _language(self, message: Any) -> str:
-        language = getattr(message.from_user, "language_code", "") or ""
+        language = getattr(getattr(message, "from_user", None), "language_code", "") or ""
         return language[:2] if language[:2] in self.settings.languages else self.settings.default_language
 
     def _text(self, key: str, message: Any = None, **values) -> str:
@@ -83,8 +84,29 @@ class TelegramRelay:
                 await asyncio.sleep(exc.retry_after)
 
     async def _notice(self, message: Any, key: str, **values):
+        if key == "rate_limited" and "retry_after" not in values:
+            values["retry_after"] = "a moment" if self._language(message) == "en" else "немного"
         with suppress(TelegramAPIError):
             await message.answer(self._text(key, message, **values))
+
+    def _retry_text(self, message: Any, seconds: int) -> str:
+        if seconds < 60:
+            return f"{seconds} sec." if self._language(message) == "en" else f"{seconds} сек."
+        if seconds < 3600:
+            value = math.ceil(seconds / 60)
+            return f"{value} min." if self._language(message) == "en" else f"{value} мин."
+        value = math.ceil(seconds / 3600)
+        return f"{value} h" if self._language(message) == "en" else f"{value} ч."
+
+    async def _allow_user(self, message: Any) -> bool:
+        retry_after = self.store.reserve_user_message(
+            message.from_user.id,
+            ((self.settings.telegram_user_daily_limit, self.settings.telegram_user_daily_window_seconds), (self.settings.telegram_user_minute_limit, self.settings.telegram_user_minute_window_seconds)),
+        )
+        if retry_after is not None:
+            await self._notice(message, "rate_limited", retry_after=self._retry_text(message, retry_after))
+            return False
+        return True
 
     async def _handle_message(self, message: Any, album: list[Any] | None = None):
         if not message or not message.from_user or message.from_user.is_bot:
@@ -125,8 +147,7 @@ class TelegramRelay:
 
     async def _user(self, message: Any, album: list[Any] | None):
         user_id = message.from_user.id
-        if not self.store.allow_user_message(user_id, limit=self.settings.telegram_user_rate_limit, window_seconds=self.settings.telegram_user_rate_window_seconds):
-            await self._notice(message, "rate_limited")
+        if not await self._allow_user(message):
             return
         dialog = self.store.get_dialog(user_id)
         if dialog and dialog.status == "blocked":

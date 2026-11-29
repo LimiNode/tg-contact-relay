@@ -2,7 +2,7 @@ hello: "Hello! Welcome to {bot_name}. How can we help? Messages you send here ar
 help: "Send text or an attachment to contact {bot_name}. The team replies here through the bot."
 delivered: "Delivered to the team."
 blocked: "This conversation is currently blocked by the team."
-rate_limited: "Please wait before sending another message."
+rate_limited: "Please wait {retry_after} before sending another message."
 delivery_failed: "The message could not be delivered. Please try again later."
 unsupported_type: "This message type is not supported. Please send text or a supported attachment."
 unknown_command: "Unknown command. Use /help for information."

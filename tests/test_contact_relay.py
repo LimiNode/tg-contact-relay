@@ -132,4 +132,9 @@ def test_conversation_routes_and_update_dedup_persist(tmp_path):
     assert store2.route_for_admin_message(77) == (dialog.user_id, 88, 1234)
     assert store2.allow_user_message(42, limit=1, window_seconds=60) is True
     assert store2.allow_user_message(42, limit=1, window_seconds=60) is False
+    limited_path = tmp_path / "two-limits.sqlite3"
+    limited = ConversationStore(limited_path)
+    limits = ((20, 86400), (3, 60))
+    assert [limited.reserve_user_message(99, limits) for _ in range(3)] == [None, None, None]
+    assert (limited.reserve_user_message(99, limits) or 0) > 0
 
