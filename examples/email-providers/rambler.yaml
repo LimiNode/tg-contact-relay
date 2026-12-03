@@ -1,0 +1,15 @@
+instance:
+  name: rambler-inbox
+features:
+  telegram_relay: false
+  web_contact_api: false
+  email_relay: true
+storage:
+  database: data/rambler-inbox.sqlite3
+localization:
+  directory: ../locales
+email:
+  imap:
+    host: imap.rambler.ru
+    port: 993
+    tls: true

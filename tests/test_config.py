@@ -146,3 +146,101 @@ def test_cli_telegram_only_mode_opens_no_http_listener(instance, monkeypatch):
     monkeypatch.setattr(cli, "run_telegram", fake_polling)
     cli.main(["--config", str(instance / "config.yaml")])
     assert len(called) == 1 and called[0].web_contact_api is False
+
+
+def test_email_is_optional_and_email_only_mode_has_conditional_secrets(instance):
+    settings = Settings.from_files(instance / "config.yaml", environ={})
+    assert settings.email_enabled is False
+    assert "EMAIL_USERNAME" not in settings.missing_secrets()
+    update_config(instance, "features", "telegram_relay", False)
+    update_config(instance, "features", "web_contact_api", False)
+    update_config(instance, "features", "email_relay", True)
+    settings = Settings.from_files(instance / "config.yaml", environ={})
+    assert set(settings.missing_secrets()) == {"TELEGRAM_BOT_TOKEN", "TELEGRAM_ADMIN_CHAT_ID", "EMAIL_USERNAME", "EMAIL_APP_PASSWORD", "TELEGRAM_EMAIL_TOPIC_ID"}
+    assert settings.email_imap_port == 993
+    assert settings.email_mark_as_read is False
+    assert settings.email_import_existing_messages is False
+    assert settings.email_forward_attachments is False
+    assert settings.email_folder == "INBOX"
+
+
+@pytest.mark.parametrize("key,value", [
+    ("enabled", True), ("imap_host", "imap.example.com"),
+    ("imap_port", 993), ("imap", []),
+    ("imap", {"host": "https://imap.example.com"}), ("imap", {"port": True}),
+    ("imap", {"port": 65536}), ("imap", {"tls": False}), ("imap", {"typo": True}),
+    ("imap", {"tls": "true"}), ("imap", {"tls": 1}),
+    ("poll_interval_seconds", 0),
+    ("folder", "INBOX\r\nUNSELECT"), ("folder", "Входящие"),
+    ("forward_attachments", 1), ("mark_as_read", "false"),
+    ("import_existing_messages", "false"), ("max_message_bytes", -1),
+    ("max_message_bytes", 51 * 1024 * 1024),
+    ("max_attachment_bytes", 6 * 1024 * 1024),
+])
+def test_bad_email_config_rejected(instance, key, value):
+    update_config(instance, "email", key, value)
+    with pytest.raises(ConfigError):
+        Settings.from_files(instance / "config.yaml", environ={})
+
+
+def test_email_relay_defaults_off_when_feature_is_omitted(instance):
+    path = instance / "config.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["features"].pop("email_relay", None)
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    settings = Settings.from_files(path, environ={})
+    assert settings.email_enabled is False
+    assert "EMAIL_USERNAME" not in settings.missing_secrets()
+
+
+def test_nested_imap_layout_preserves_worker_settings(instance):
+    update_config(instance, "features", "email_relay", True)
+    update_config(instance, "email", "imap", {"host": "imap.example.net", "port": 1993, "tls": True})
+    settings = Settings.from_files(instance / "config.yaml", environ={})
+    assert settings.email_enabled is True
+    assert settings.email_imap_host == "imap.example.net"
+    assert settings.email_imap_port == 1993
+    update_config(instance, "email", "imap", {"host": "imap.example.net", "typo": "not-logged-secret"})
+    with pytest.raises(ConfigError) as error:
+        Settings.from_files(instance / "config.yaml", environ={})
+    assert "Unknown keys in email.imap: typo" in str(error.value)
+    assert "not-logged-secret" not in str(error.value)
+
+
+def test_email_relay_feature_is_strictly_boolean(instance):
+    update_config(instance, "features", "email_relay", "false")
+    with pytest.raises(ConfigError, match="features.email_relay"):
+        Settings.from_files(instance / "config.yaml", environ={})
+
+
+@pytest.mark.parametrize("key,value", [
+    ("EMAIL_USERNAME", "mailbox\nLOGIN"),
+    ("EMAIL_APP_PASSWORD", "private\r\npassword"),
+    ("EMAIL_APP_PASSWORD", "пароль"),
+])
+def test_email_credentials_are_single_line_and_never_reported(instance, key, value):
+    with pytest.raises(ConfigError) as error:
+        Settings.from_files(instance / "config.yaml", environ={key: value})
+    assert key in str(error.value)
+    assert value not in str(error.value)
+
+
+def test_email_topic_cannot_overlap_website_or_system(instance):
+    for existing in ("TELEGRAM_WEBSITE_TOPIC_ID", "TELEGRAM_SYSTEM_TOPIC_ID"):
+        with pytest.raises(ConfigError, match="different"):
+            Settings.from_files(instance / "config.yaml", environ={existing: "44", "TELEGRAM_EMAIL_TOPIC_ID": "44"})
+
+
+def test_provider_email_examples_validate_without_credentials():
+    examples = Path(__file__).parents[1] / "examples" / "email-providers"
+    hosts = {
+        "gmail.yaml": "imap.gmail.com",
+        "mailru.yaml": "imap.mail.ru",
+        "rambler.yaml": "imap.rambler.ru",
+        "yandex.yaml": "imap.yandex.com",
+    }
+    for filename, host in hosts.items():
+        settings = Settings.from_files(examples / filename, environ={})
+        assert settings.email_enabled and settings.email_imap_host == host
+        assert not settings.web_contact_api and not settings.telegram_polling_enabled
+        assert "EMAIL_APP_PASSWORD" in settings.missing_secrets()

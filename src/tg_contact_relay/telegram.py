@@ -31,12 +31,13 @@ DEFAULT_CONTACT_LABELS = {
     "contact_subject": "Subject",
     "contact_name": "Name",
     "contact_email": "Email",
+    "contact_reply_contact": "Contact information",
     "contact_message": "Message",
     "contact_locale": "Locale",
 }
 
 
-def format_message(*, subject: str, name: str, email: str, message: str, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> str:
+def format_message(*, subject: str, name: str, message: str, email: str | None = None, reply_contact: str | None = None, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> str:
     def esc(value: str) -> str:
         return html.escape(value, quote=True)
 
@@ -47,9 +48,11 @@ def format_message(*, subject: str, name: str, email: str, message: str, locale:
     ]
     if name:
         lines.append(f"<b>{esc(text['contact_name'])}:</b> {esc(name)}")
+    contact_label = 'contact_reply_contact' if reply_contact is not None else 'contact_email'
+    contact = reply_contact if reply_contact is not None else email or ''
     lines.extend(
         [
-            f"<b>{esc(text['contact_email'])}:</b> {esc(email)}",
+            f"<b>{esc(text[contact_label])}:</b> {esc(contact)}",
             f"<b>{esc(text['contact_message'])}:</b>\n{esc(message)}",
         ]
     )
@@ -65,31 +68,44 @@ class TelegramClient:
     timeout: float = 10.0
     website_topic_id: int | None = None
 
-    async def send_contact(self, *, subject: str, name: str, email: str, message: str, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> None:
+    async def send_contact(self, *, subject: str, name: str, message: str, email: str | None = None, reply_contact: str | None = None, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> None:
+        await self.send_text(
+            format_message(subject=subject, name=name, email=email, reply_contact=reply_contact, message=message, locale=locale, labels=labels, subject_label=subject_label),
+            topic_id=self.website_topic_id,
+            parse_mode="HTML",
+        )
+
+    async def send_text(self, text: str, *, topic_id: int | None, parse_mode: str | None = None) -> None:
+        payload: dict[str, Any] = {"chat_id": self.chat_id, "text": text, "disable_web_page_preview": True}
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
+        if topic_id is not None:
+            payload["message_thread_id"] = topic_id
+        await self._post("sendMessage", json=payload)
+
+    async def send_document(self, filename: str, content: bytes, *, topic_id: int) -> None:
+        await self._post(
+            "sendDocument",
+            data={"chat_id": self.chat_id, "message_thread_id": str(topic_id)},
+            files={"document": (filename, content, "application/octet-stream")},
+        )
+
+    async def _post(self, method: str, **kwargs: Any) -> None:
         if not self.bot_token or not self.chat_id:
             raise TelegramError("telegram is not configured")
-        payload: dict[str, Any] = {
-            "chat_id": self.chat_id,
-            "text": format_message(subject=subject, name=name, email=email, message=message, locale=locale, labels=labels, subject_label=subject_label),
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        }
-        if self.website_topic_id is not None:
-            payload["message_thread_id"] = self.website_topic_id
-        url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
+        url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(url, json=payload)
-        except httpx.HTTPError as exc:
-            raise TelegramTransportError("telegram transport failed") from exc
+                response = await client.post(url, **kwargs)
+        except httpx.HTTPError:
+            raise TelegramTransportError("telegram transport failed") from None
         if response.status_code >= 500:
             raise TelegramTransportError("telegram server response was inconclusive")
-        if response.status_code >= 400:
-            raise TelegramRejectedError("telegram rejected the message")
         try:
             result = response.json()
-        except ValueError as exc:
-            raise TelegramTransportError("telegram returned an invalid response") from exc
-        if not isinstance(result, dict) or result.get("ok") is not True:
-            description = result.get("description", "unknown Telegram error") if isinstance(result, dict) else "invalid Telegram response"
-            raise TelegramRejectedError(str(description))
+        except ValueError:
+            raise TelegramTransportError("telegram returned an invalid response") from None
+        if isinstance(result, dict) and result.get("ok") is False:
+            raise TelegramRejectedError("telegram rejected the message")
+        if response.status_code >= 300 or not isinstance(result, dict) or result.get("ok") is not True:
+            raise TelegramTransportError("telegram returned an inconclusive response")

@@ -4,16 +4,18 @@ import ipaddress
 import asyncio
 import logging
 import re
+import unicodedata
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .captcha import CaptchaError, CaptchaVerifier
 from .config import Settings
+from .email_relay import EmailRelay
 from .rate_limit import RateLimitExceeded, RateLimiter
 from .relay import TelegramRelay
 from .process_lock import ProcessLock
@@ -28,7 +30,8 @@ class ContactPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
     subject: str = Field(min_length=1, max_length=80)
     name: str = Field(default="", max_length=100)
-    email: str = Field(min_length=3, max_length=254)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    reply_contact: str | None = Field(default=None, min_length=1, max_length=512)
     message: str = Field(min_length=1, max_length=3000)
     captcha_token: str = Field(default="", max_length=4096)
     website: str = Field(default="", max_length=200)
@@ -43,8 +46,8 @@ class ContactPayload(BaseModel):
 
     @field_validator("name", "email")
     @classmethod
-    def trim_optional_text(cls, value: str) -> str:
-        return value.strip()
+    def trim_optional_text(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
 
     @field_validator("message")
     @classmethod
@@ -56,10 +59,25 @@ class ContactPayload(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def valid_email(cls, value: str) -> str:
-        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value) or len(value) > 254:
+    def valid_email(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
             raise ValueError("invalid email")
         return value
+
+    @field_validator("reply_contact")
+    @classmethod
+    def valid_reply_contact(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip() or any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in value):
+            raise ValueError("reply_contact must be a non-empty single line without control characters")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def require_contact(self) -> "ContactPayload":
+        if self.reply_contact is None and self.email is None:
+            raise ValueError("reply_contact or email is required")
+        return self
 
 
 def _client_ip(request: Request, trusted_proxy_ips: tuple[str, ...]) -> str:
@@ -102,7 +120,7 @@ def _request_language(value: str, languages: tuple[str, ...], default: str) -> s
     return default
 
 
-def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | None = None, telegram: TelegramClient | None = None, limiter: RateLimiter | None = None, on_polling_failure: Callable[[], None] | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | None = None, telegram: TelegramClient | None = None, limiter: RateLimiter | None = None, on_polling_failure: Callable[[], None] | None = None, on_email_failure: Callable[[], None] | None = None) -> FastAPI:
     """Build the ASGI app; a server owner may request shutdown on polling failure.
 
     The CLI supplies a callback that gracefully stops Uvicorn, then exits
@@ -116,9 +134,33 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
     async def lifespan(_app: FastAPI):
         relay = None
         polling_task = None
+        email_worker = None
+        email_task = None
         stopping = False
         _app.state.polling_status = "starting" if config.telegram_polling_enabled else "disabled"
         _app.state.polling_error = None
+        _app.state.email_worker = None
+        _app.state.email_status = "starting" if config.email_enabled else "disabled"
+
+        async def run_email() -> None:
+            try:
+                await email_worker.run()
+            except asyncio.CancelledError:
+                if not stopping:
+                    _app.state.email_status = "failed"
+                raise
+            except Exception as exc:
+                _app.state.email_status = "failed"
+                # IMAP exceptions can include mailbox details; expose only a
+                # fixed status and the exception class to local logs.
+                logger.error("Email worker failed (%s)", type(exc).__name__)
+            else:
+                if not stopping:
+                    _app.state.email_status = "stopped"
+                    logger.error("Email worker stopped unexpectedly")
+            finally:
+                if not stopping and on_email_failure is not None:
+                    on_email_failure()
 
         async def run_polling() -> None:
             try:
@@ -143,18 +185,34 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
 
         lock = ProcessLock(config.database_path)
         try:
-            if config.telegram_polling_enabled:
+            if config.telegram_polling_enabled or config.email_enabled:
                 if config.missing_secrets():
                     raise RuntimeError("Required instance configuration is missing")
                 lock.__enter__()
+            if config.telegram_polling_enabled:
                 relay = TelegramRelay(config)
                 await relay.validate_telegram()
                 polling_task = asyncio.create_task(run_polling(), name="telegram-polling")
                 _app.state.relay = relay
                 _app.state.polling_status = "running"
+            if config.email_enabled:
+                email_worker = EmailRelay(config, _app.state.telegram)
+                _app.state.email_worker = email_worker
+                _app.state.email_status = "running"
+                email_task = asyncio.create_task(run_email(), name="email-relay")
             yield
         finally:
             stopping = True
+            if email_worker:
+                with suppress(Exception):
+                    email_worker.stop()
+            if email_task:
+                with suppress(asyncio.CancelledError, Exception):
+                    await asyncio.wait_for(asyncio.shield(email_task), timeout=config.request_timeout_seconds + 2)
+                if not email_task.done():
+                    email_task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await email_task
             if polling_task:
                 polling_task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
@@ -192,10 +250,26 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
     @app.get("/healthz")
     async def healthz():
         status = getattr(app.state, "polling_status", "disabled")
+        email_status = getattr(app.state, "email_status", "starting" if config.email_enabled else "disabled")
+        if email_status == "running":
+            worker = getattr(app.state, "email_worker", None)
+            email_status = worker.health if worker is not None else "starting"
+        if config.email_enabled and email_status != "ok":
+            content = {"status": "degraded", "email": email_status}
+            if config.telegram_polling_enabled:
+                content["polling"] = status
+            return JSONResponse(status_code=503, content=content)
         if config.telegram_polling_enabled and status != "running":
-            return JSONResponse(status_code=503, content={"status": "degraded", "polling": status, "error": getattr(app.state, "polling_error", None)})
+            content = {"status": "degraded", "polling": status, "error": getattr(app.state, "polling_error", None)}
+            if config.email_enabled:
+                content["email"] = email_status
+            return JSONResponse(status_code=503, content=content)
         if not config.telegram_polling_enabled:
+            if config.email_enabled:
+                return {"status": "ok", "email": "ok"}
             return {"status": "ok"}
+        if config.email_enabled:
+            return {"status": "ok", "polling": "running", "email": "ok"}
         return {"status": "ok", "polling": "running"}
 
     async def contact(payload: ContactPayload, request: Request) -> dict[str, str]:
@@ -227,10 +301,12 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
         try:
             language = _request_language(request.headers.get("accept-language", ""), config.languages, config.default_language)
             labels = {key: locales.get(key, language, bot_name=config.bot_name) for key in (
-                "contact_title", "contact_subject", "contact_name", "contact_email", "contact_message", "contact_locale",
+                "contact_title", "contact_subject", "contact_name", "contact_email", "contact_reply_contact",
+                "contact_message", "contact_locale",
             )}
             subject_label = locales.get(f"contact_subject_{payload.subject}", language, bot_name=config.bot_name)
-            await app.state.telegram.send_contact(subject=payload.subject, name=payload.name, email=payload.email, message=payload.message, locale=language, labels=labels, subject_label=subject_label)
+            contact_fields = {"reply_contact": payload.reply_contact} if payload.reply_contact is not None else {"email": payload.email}
+            await app.state.telegram.send_contact(subject=payload.subject, name=payload.name, message=payload.message, locale=language, labels=labels, subject_label=subject_label, **contact_fields)
             app.state.limiter.commit(reservation)
         except TelegramRejectedError as exc:
             app.state.limiter.release(reservation)

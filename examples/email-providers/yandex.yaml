@@ -1,0 +1,29 @@
+instance:
+  name: yandex-inbox
+bot:
+  name: Contact Team
+  languages: [en, ru]
+  default_language: en
+features:
+  telegram_relay: false
+  web_contact_api: false
+  email_relay: true
+  forum_topics: true
+  attachments: true
+  captcha: false
+storage:
+  database: data/yandex-inbox.sqlite3
+localization:
+  directory: ../locales
+email:
+  imap:
+    host: imap.yandex.com
+    port: 993
+    tls: true
+  folder: INBOX
+  poll_interval_seconds: 60
+  forward_attachments: false
+  mark_as_read: false
+  import_existing_messages: false
+  max_message_bytes: 5242880
+  max_attachment_bytes: 2097152

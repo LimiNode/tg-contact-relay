@@ -21,6 +21,8 @@ Current release candidate: **v0.1.0-beta.1** (not yet published).
 - HMAC-hashed IP rate limits for the web API and per-user Telegram limits.
 - Admin allowlist and `/info`, `/ban`, `/unban`, `/close` commands.
 - Separate website and system topics.
+- Optional inbound IMAP mail notifications in a separate Email topic, with
+  app-password authentication and verified TLS. No SMTP replies are sent.
 - YAML behavior configuration, environment-only secrets, and YAML locales.
 - Contact notification labels and subject names are configurable in each
   locale file, including the language label shown in the Website topic.
@@ -98,6 +100,7 @@ and [`docs/deployment.md`](docs/deployment.md).
 
 - [Architecture](docs/architecture.md)
 - [HTTP API](docs/http-api.md)
+- [Inbound email and provider examples](docs/email.md)
 - [Security and limitations](docs/security.md)
 - [Operator recovery](docs/recovery.md)
 - [Beta release notes](docs/releases/v0.1.0-beta.1.md)

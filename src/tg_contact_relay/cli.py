@@ -21,6 +21,17 @@ async def run_telegram(settings: Settings) -> None:
         await relay.stop()
 
 
+async def run_workers_without_http(settings: Settings) -> None:
+    """Use the same worker lifecycle in Telegram/email-only deployments."""
+    from .main import create_app
+
+    failed = asyncio.Event()
+    app = create_app(settings, on_polling_failure=failed.set, on_email_failure=failed.set)
+    async with app.router.lifespan_context(app):
+        await failed.wait()
+        raise RuntimeError("A communication worker stopped unexpectedly")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run one tg-contact-relay instance")
     parser.add_argument("--config", default=os.getenv("TG_CONTACT_RELAY_CONFIG", "config.yaml"), help="Instance YAML file")
@@ -59,13 +70,16 @@ def main(argv: Sequence[str] | None = None) -> None:
             polling_failed = True
             server.should_exit = True
 
-        app = create_app(settings, on_polling_failure=stop_after_polling_failure)
+        app = create_app(settings, on_polling_failure=stop_after_polling_failure, on_email_failure=stop_after_polling_failure)
         server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False))
         server.run()
         if polling_failed or not server.started:
             raise SystemExit(1)
     else:
-        asyncio.run(run_telegram(settings))
+        if settings.email_enabled:
+            asyncio.run(run_workers_without_http(settings))
+        else:
+            asyncio.run(run_telegram(settings))
 
 
 if __name__ == "__main__":

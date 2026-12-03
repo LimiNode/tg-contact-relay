@@ -49,7 +49,7 @@ def load_yaml(path: Path) -> dict[str, Any]:
 _SCHEMA = {
     "instance": {"name"},
     "bot": {"name", "default_language", "languages"},
-    "features": {"telegram_relay", "web_contact_api", "forum_topics", "attachments", "captcha"},
+    "features": {"telegram_relay", "web_contact_api", "forum_topics", "attachments", "captcha", "email_relay"},
     "rate_limit": {"messages", "window_seconds", "daily_messages", "daily_window_seconds", "max_topic_creations", "topic_creation_window_seconds", "queue_limit"},
     "web_rate_limit": {"messages", "window_seconds", "global_per_day", "incoming_requests", "incoming_window_seconds"},
     "http": {"host", "port", "allowed_origins", "trusted_proxy_ips", "request_timeout_seconds", "max_request_bytes"},
@@ -57,10 +57,12 @@ _SCHEMA = {
     "storage": {"database"},
     "localization": {"directory"},
     "logging": {"level"},
+    "email": {"imap", "folder", "poll_interval_seconds", "forward_attachments", "mark_as_read", "import_existing_messages", "max_message_bytes", "max_attachment_bytes"},
 }
 ENV_KEYS = {
     "TELEGRAM_BOT_TOKEN", "TELEGRAM_ADMIN_CHAT_ID", "TELEGRAM_ADMIN_USER_IDS",
     "TELEGRAM_WEBSITE_TOPIC_ID", "TELEGRAM_SYSTEM_TOPIC_ID", "TURNSTILE_SECRET_KEY", "RATE_LIMIT_SECRET",
+    "TELEGRAM_EMAIL_TOPIC_ID", "EMAIL_USERNAME", "EMAIL_APP_PASSWORD",
 }
 
 
@@ -163,6 +165,19 @@ class Settings:
     topic_creation_window_seconds: int = 60
     queue_limit: int = 100
     request_body_max_bytes: int = 16384
+    email_enabled: bool = False
+    email_imap_host: str = ""
+    email_imap_port: int = 993
+    email_username: str = ""
+    email_app_password: str = ""
+    telegram_email_topic_id: int | None = None
+    email_folder: str = "INBOX"
+    email_poll_interval_seconds: int = 60
+    email_forward_attachments: bool = False
+    email_mark_as_read: bool = False
+    email_import_existing_messages: bool = False
+    email_max_message_bytes: int = 5 * 1024 * 1024
+    email_max_attachment_bytes: int = 2 * 1024 * 1024
 
     @classmethod
     def from_files(cls, config_path: str | Path, env_path: str | Path | None = None, *, environ: Mapping[str, str] | None = None, validate_locales: bool = True) -> "Settings":
@@ -190,7 +205,7 @@ class Settings:
 
     @classmethod
     def _build(cls, s: dict[str, dict[str, Any]], env: Mapping[str, str], base: Path, *, validate_locales: bool) -> "Settings":
-        instance, bot, f, rate, web, http, captcha, storage, localization, logging = (s[key] for key in _SCHEMA)
+        instance, bot, f, rate, web, http, captcha, storage, localization, logging, email = (s[key] for key in _SCHEMA)
         name = _string(instance.get("name", "contact-relay"), "instance.name")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", name):
             raise ConfigError("instance.name must contain only letters, digits, hyphen and underscore")
@@ -200,11 +215,31 @@ class Settings:
         default = _string(bot.get("default_language", "en"), "bot.default_language")
         if default not in languages:
             raise ConfigError("bot.default_language must be included in bot.languages")
-        features = {key: _boolean(f.get(key, True), "features." + key) for key in _SCHEMA["features"]}
-        if not features["telegram_relay"] and not features["web_contact_api"]:
+        features = {key: _boolean(f.get(key, key != "email_relay"), "features." + key) for key in _SCHEMA["features"]}
+        email_enabled = features["email_relay"]
+        if not features["telegram_relay"] and not features["web_contact_api"] and not email_enabled:
             raise ConfigError("Enable at least one communication feature")
         if features["telegram_relay"] and not features["forum_topics"]:
             raise ConfigError("features.telegram_relay requires features.forum_topics")
+        if email_enabled and not features["forum_topics"]:
+            raise ConfigError("features.email_relay requires features.forum_topics")
+        imap = email.get("imap", {})
+        if not isinstance(imap, dict):
+            raise ConfigError("email.imap must be a mapping")
+        if unknown_imap := set(imap) - {"host", "port", "tls"}:
+            raise ConfigError("Unknown keys in email.imap: " + ", ".join(sorted(unknown_imap)))
+        if not _boolean(imap.get("tls", True), "email.imap.tls"):
+            raise ConfigError("email.imap.tls must be true; unencrypted IMAP is unsupported")
+        email_host = _string(imap.get("host", ""), "email.imap.host", allow_empty=not email_enabled)
+        if email_host and (len(email_host) > 253 or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", email_host)):
+            raise ConfigError("email.imap.host must be a hostname without a URL, port or path")
+        email_folder = _string(email.get("folder", "INBOX"), "email.folder")
+        if any(not 32 <= ord(char) <= 126 for char in email_folder):
+            raise ConfigError("email.folder must be printable ASCII (modified UTF-7 is accepted)")
+        for key in ("EMAIL_USERNAME", "EMAIL_APP_PASSWORD"):
+            value = env.get(key, "")
+            if any(not 32 <= ord(char) <= 126 for char in value):
+                raise ConfigError(f"{key} must be printable ASCII on one line")
         host = _string(http.get("host", "127.0.0.1"), "http.host")
         if host != "localhost":
             try:
@@ -231,8 +266,10 @@ class Settings:
         admin_chat = _id(env.get("TELEGRAM_ADMIN_CHAT_ID"), "TELEGRAM_ADMIN_CHAT_ID", negative=True)
         website = _id(env.get("TELEGRAM_WEBSITE_TOPIC_ID"), "TELEGRAM_WEBSITE_TOPIC_ID")
         system = _id(env.get("TELEGRAM_SYSTEM_TOPIC_ID"), "TELEGRAM_SYSTEM_TOPIC_ID")
-        if website is not None and website == system:
-            raise ConfigError("TELEGRAM_WEBSITE_TOPIC_ID and TELEGRAM_SYSTEM_TOPIC_ID must be different")
+        email_topic = _id(env.get("TELEGRAM_EMAIL_TOPIC_ID"), "TELEGRAM_EMAIL_TOPIC_ID")
+        topic_ids = [value for value in (website, system, email_topic) if value is not None]
+        if len(set(topic_ids)) != len(topic_ids):
+            raise ConfigError("TELEGRAM_WEBSITE_TOPIC_ID, TELEGRAM_SYSTEM_TOPIC_ID and TELEGRAM_EMAIL_TOPIC_ID must be different")
         level = _string(logging.get("level", "INFO"), "logging.level").upper()
         if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ConfigError("logging.level is invalid")
@@ -261,7 +298,17 @@ class Settings:
             telegram_relay=features["telegram_relay"], web_contact_api=features["web_contact_api"], forum_topics=features["forum_topics"], attachments=features["attachments"], captcha_enabled=features["captcha"],
             max_topic_creations=_positive(rate.get("max_topic_creations", 10), "rate_limit.max_topic_creations"), topic_creation_window_seconds=_positive(rate.get("topic_creation_window_seconds", 60), "rate_limit.topic_creation_window_seconds"),
             queue_limit=_positive(rate.get("queue_limit", 100), "rate_limit.queue_limit"), request_body_max_bytes=_positive(http.get("max_request_bytes", 16384), "http.max_request_bytes"),
+            email_enabled=email_enabled, email_imap_host=email_host, email_imap_port=_positive(imap.get("port", 993), "email.imap.port", maximum=65535),
+            email_username=env.get("EMAIL_USERNAME", "").strip(), email_app_password=env.get("EMAIL_APP_PASSWORD", ""), telegram_email_topic_id=email_topic,
+            email_folder=email_folder, email_poll_interval_seconds=_positive(email.get("poll_interval_seconds", 60), "email.poll_interval_seconds"),
+            email_forward_attachments=_boolean(email.get("forward_attachments", False), "email.forward_attachments"),
+            email_mark_as_read=_boolean(email.get("mark_as_read", False), "email.mark_as_read"),
+            email_import_existing_messages=_boolean(email.get("import_existing_messages", False), "email.import_existing_messages"),
+            email_max_message_bytes=_positive(email.get("max_message_bytes", 5 * 1024 * 1024), "email.max_message_bytes", maximum=50 * 1024 * 1024),
+            email_max_attachment_bytes=_positive(email.get("max_attachment_bytes", 2 * 1024 * 1024), "email.max_attachment_bytes", maximum=50 * 1024 * 1024),
         )
+        if settings.email_max_attachment_bytes > settings.email_max_message_bytes:
+            raise ConfigError("email.max_attachment_bytes must not exceed email.max_message_bytes")
         if validate_locales:
             from .locales import Locales
             Locales(settings.locales_dir, settings.languages, settings.default_language)
@@ -276,7 +323,7 @@ class Settings:
 
     def missing_secrets(self) -> tuple[str, ...]:
         required: dict[str, object] = {}
-        if self.telegram_relay or self.web_contact_api:
+        if self.telegram_relay or self.web_contact_api or self.email_enabled:
             required.update(TELEGRAM_BOT_TOKEN=self.telegram_bot_token, TELEGRAM_ADMIN_CHAT_ID=self.telegram_admin_chat_id or self.telegram_chat_id)
         if self.telegram_relay and self.telegram_polling_enabled:
             required["TELEGRAM_ADMIN_USER_IDS"] = self.telegram_admin_user_ids
@@ -288,6 +335,8 @@ class Settings:
                 required.update(TURNSTILE_SECRET_KEY=self.turnstile_secret_key)
                 if not self.turnstile_expected_hostname:
                     required["captcha.expected_hostname"] = ""
+        if self.email_enabled:
+            required.update(EMAIL_USERNAME=self.email_username, EMAIL_APP_PASSWORD=self.email_app_password.strip(), TELEGRAM_EMAIL_TOPIC_ID=self.telegram_email_topic_id)
         return tuple(key for key, value in required.items() if not value)
 
     @property
