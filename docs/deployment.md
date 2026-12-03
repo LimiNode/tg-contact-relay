@@ -24,6 +24,13 @@ exception, closing the HTTP listener, Telegram session and database lock.
 reported as a polling failure. Directly hosting `tg_contact_relay.main:app`
 without the CLI requires your own equivalent server supervision.
 
+Optional IMAP ingress uses the same process, database lock and graceful
+shutdown. Set `features.email_relay: true`, supply the mailbox credentials and a
+separate Email topic ID in `.env`, then follow [email setup](email.md).
+Temporary IMAP failures reconnect without restarting the HTTP app; an
+unexpected email worker exit stops the CLI with a nonzero result. An
+email-only instance opens no HTTP listener and needs no public port.
+
 Before upgrading this beta, stop the instance and back up the SQLite file.
 Route columns and the delivery table are migrated in one transaction, with
 schema version 1 recorded only after success. Existing `delivered` claims

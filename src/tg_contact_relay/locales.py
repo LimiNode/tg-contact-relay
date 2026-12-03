@@ -15,7 +15,8 @@ MESSAGE_KEYS = frozenset({
     "contact_subject_collaboration", "contact_subject_project", "contact_subject_research", "contact_subject_media",
     "contact_subject_support", "contact_subject_question", "contact_subject_other",
 })
-FIELDS = frozenset({"bot_name", "name", "number", "user_id", "status", "retry_after"})
+FIELDS = frozenset({"bot_name", "name", "number", "user_id", "status", "retry_after", "consent_version"})
+OPTIONAL_MESSAGE_KEYS = frozenset({"contact_reply_contact", "contact_consent"})
 
 
 class Locales:
@@ -32,7 +33,7 @@ class Locales:
             data = load_yaml(root / f"{language}.yaml")
             if missing := MESSAGE_KEYS - set(data):
                 raise ConfigError(f"Missing locale keys in {language}: {', '.join(sorted(missing))}")
-            if unknown := set(data) - MESSAGE_KEYS:
+            if unknown := set(data) - MESSAGE_KEYS - OPTIONAL_MESSAGE_KEYS:
                 raise ConfigError(f"Unknown locale keys in {language}: {', '.join(sorted(unknown))}")
             for key, template in data.items():
                 if not isinstance(template, str) or not template.strip():
@@ -45,6 +46,8 @@ class Locales:
                             format(1 if field in {"number", "user_id"} else "value", spec)
                 except (ValueError, TypeError) as exc:
                     raise ConfigError(f"Invalid template in {language}.{key}") from exc
+            data.setdefault("contact_reply_contact", "Контакт для ответа" if language.split("-")[0] == "ru" else "Contact information")
+            data.setdefault("contact_consent", "Согласие на обработку данных получено. Версия документа {consent_version}." if language.split("-")[0] == "ru" else "Consent to data processing received. Document version {consent_version}.")
             self._messages[language] = data
 
     def get(self, key: str, language: str | None = None, **values: object) -> str:

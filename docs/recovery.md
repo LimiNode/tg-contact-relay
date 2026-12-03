@@ -1,5 +1,22 @@
 # Operator recovery
 
+## Email inspection and closed-dialog cleanup
+
+`tg-contact-relay-recover --database /path/relay.sqlite3 email-list --state uncertain --limit 100`
+opens SQLite read-only and lists only mailbox digest, folder, UIDVALIDITY, UID,
+state and timestamp. It neither reads message bodies nor retries delivery.
+After a UIDVALIDITY change, manually compare new mailbox messages against the
+Email topic. The new baseline can skip messages; do not bulk-import old mail
+or reset deduplication claims to work around it.
+
+After closing a dialog and stopping the service, use
+`tg-contact-relay-recover --database /path/relay.sqlite3 purge-routes --user-id ID`.
+It removes only obsolete Reply mappings. Delivery claims, polling offsets and
+active rate counters are retained to prevent replay and limit bypass. Delete
+the unneeded conversation separately in Telegram; the CLI does not delete it.
+
+## Telegram delivery states
+
 This CLI covers Telegram relay deliveries only. It stores identifiers and
 states, not message bodies or media. Exactly-once delivery cannot be
 guaranteed after an arbitrary Telegram/network failure.

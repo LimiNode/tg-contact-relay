@@ -7,7 +7,9 @@ import ipaddress
 import sqlite3
 import threading
 import time
-from collections import defaultdict, deque
+import math
+from collections import OrderedDict, deque
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +46,7 @@ class RateLimiter:
         global_per_day: int = 100,
         incoming_limit: int = 30,
         incoming_window_seconds: int = 60,
+        incoming_max_keys: int = 10000,
     ) -> None:
         if not secret:
             raise ValueError("RATE_LIMIT_SECRET is required")
@@ -55,9 +58,12 @@ class RateLimiter:
         self.global_per_day = global_per_day
         self.incoming_limit = incoming_limit
         self.incoming_window_seconds = incoming_window_seconds
+        if incoming_max_keys < 1:
+            raise ValueError("incoming_max_keys must be positive")
+        self.incoming_max_keys = incoming_max_keys
         self._db_lock = threading.Lock()
         self._incoming_lock = threading.Lock()
-        self._incoming: dict[str, deque[float]] = defaultdict(deque)
+        self._incoming: OrderedDict[str, deque[float]] = OrderedDict()
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
@@ -68,7 +74,7 @@ class RateLimiter:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS rate_events (
@@ -98,26 +104,52 @@ class RateLimiter:
         now = time.time() if now is None else now
         cutoff = now - self.incoming_window_seconds
         with self._incoming_lock:
-            queue = self._incoming[ip_hash]
+            self._prune_incoming(cutoff, 128)
+            queue = self._incoming.get(ip_hash)
+            if queue is None:
+                if len(self._incoming) >= self.incoming_max_keys:
+                    oldest = next(iter(self._incoming.values()))[-1]
+                    raise RateLimitExceeded(math.ceil(oldest + self.incoming_window_seconds - now), "incoming")
+                queue = deque()
+                self._incoming[ip_hash] = queue
             while queue and queue[0] <= cutoff:
                 queue.popleft()
             if len(queue) >= self.incoming_limit:
                 retry = int(max(1, queue[0] + self.incoming_window_seconds - now))
                 raise RateLimitExceeded(retry, "incoming")
             queue.append(now)
+            self._incoming.move_to_end(ip_hash)
+
+    def _prune_incoming(self, cutoff: float, limit: int) -> None:
+        for _ in range(min(limit, len(self._incoming))):
+            first = next(iter(self._incoming.values()))
+            if first[-1] > cutoff:
+                break
+            self._incoming.popitem(last=False)
+
+    def _expire(self, conn: sqlite3.Connection, now: float) -> None:
+        # A short per-IP window must not erase the rolling global daily count.
+        conn.execute("DELETE FROM rate_events WHERE created_at < ?", (now - max(self.window_seconds, 86400),))
+        conn.execute("DELETE FROM rate_events WHERE status = 'pending' AND created_at < ?", (now - min(self.window_seconds, 600),))
+
+    def cleanup(self, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        with self._incoming_lock:
+            self._prune_incoming(now - self.incoming_window_seconds, self.incoming_max_keys)
+        with self._db_lock, closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._expire(conn, now)
+            conn.commit()
 
     def reserve(self, ip: str, now: float | None = None) -> Reservation:
         now = time.time() if now is None else now
         ip_hash = self.hash_ip(ip)
         window_cutoff = now - self.window_seconds
-        # Reservations that crashed before commit are eventually recyclable.
-        stale_pending_cutoff = now - min(self.window_seconds, 600)
         with self._db_lock:
             conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE")
-                conn.execute("DELETE FROM rate_events WHERE created_at < ?", (window_cutoff,))
-                conn.execute("DELETE FROM rate_events WHERE status = 'pending' AND created_at < ?", (stale_pending_cutoff,))
+                self._expire(conn, now)
                 ip_count = conn.execute(
                     "SELECT COUNT(*) FROM rate_events WHERE ip_hash = ? AND created_at >= ?",
                     (ip_hash, window_cutoff),
@@ -154,14 +186,14 @@ class RateLimiter:
                 conn.close()
 
     def commit(self, reservation: Reservation) -> None:
-        with self._db_lock, self._connect() as conn:
+        with self._db_lock, closing(self._connect()) as conn:
             conn.execute(
                 "UPDATE rate_events SET status = 'accepted' WHERE id = ? AND status = 'pending'",
                 (reservation.row_id,),
             )
 
     def release(self, reservation: Reservation) -> None:
-        with self._db_lock, self._connect() as conn:
+        with self._db_lock, closing(self._connect()) as conn:
             conn.execute("DELETE FROM rate_events WHERE id = ? AND status = 'pending'", (reservation.row_id,))
 
     def close(self) -> None:

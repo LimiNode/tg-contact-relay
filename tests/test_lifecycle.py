@@ -209,9 +209,11 @@ def test_cli_polling_failure_exits_nonzero_and_can_restart(tmp_path, mode, chann
     expected_error = {
         "startup": "injected startup failure",
         "stopped": "Telegram polling stopped unexpectedly",
-        "crash": "injected polling crash",
+        "crash": "Telegram polling failed (RuntimeError)" if channel == "http" else "injected polling crash",
     }[mode]
     assert expected_error in result.stderr
+    if mode == "crash" and channel == "http":
+        assert "injected polling crash" not in result.stderr
     assert marker.read_text(encoding="utf-8") == "transport-closed\nlock-released\n"
     assert store.delivery_records(state="uncertain") == [(9, 10, -1001, "uncertain")]
 

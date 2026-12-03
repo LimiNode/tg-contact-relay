@@ -2,9 +2,13 @@
 
 from pathlib import Path
 from dataclasses import replace
+
+import pytest
+import yaml
 from fastapi.testclient import TestClient
 from tg_contact_relay.captcha import CaptchaError
 from tg_contact_relay.config import Settings
+from tg_contact_relay.locales import Locales
 from tg_contact_relay.main import create_app
 import tg_contact_relay.main as main_module
 from tg_contact_relay.rate_limit import RateLimitExceeded, RateLimiter
@@ -76,6 +80,40 @@ def test_valid_request_and_captcha_replay(tmp_path):
     assert client.post("/api/v1/contact", json=payload()).status_code == 202
     assert telegram.messages[0]["email"] == "ada@example.org"
     assert client.post("/api/v1/contact", json=payload()).status_code == 400
+
+
+@pytest.mark.parametrize("contact", ["Telegram: @username", "https://example.test/профиль", "+7 900 000 00 00", "a" * 512])
+def test_reply_contact_without_legacy_email(tmp_path, contact):
+    client, telegram = make_client(tmp_path)
+    data = payload()
+    del data["email"]
+    data["reply_contact"] = contact
+    assert client.post("/api/v1/contact", json=data).status_code == 202
+    assert telegram.messages[0]["reply_contact"] == contact
+    assert "email" not in telegram.messages[0]
+    assert client.post("/api/v1/contact", json=data).status_code == 400
+
+
+@pytest.mark.parametrize("contact", [None, "", "  ", "x" * 513, "x\x00y", "x\ny", "x\ty", "x\u2028y"])
+def test_rejects_missing_or_malformed_reply_contact(tmp_path, contact):
+    client, telegram = make_client(tmp_path)
+    data = payload()
+    del data["email"]
+    if contact is not None:
+        data["reply_contact"] = contact
+    assert client.post("/api/v1/contact", json=data).status_code == 422
+    assert telegram.messages == []
+
+
+def test_reply_contact_takes_precedence_over_valid_email(tmp_path):
+    client, telegram = make_client(tmp_path)
+    data = {**payload(), "reply_contact": " @username "}
+    assert client.post("/api/v1/contact", json=data, headers={"Accept-Language": "ru"}).status_code == 202
+    notification = telegram.messages[0]
+    assert notification["reply_contact"] == "@username"
+    assert notification["labels"]["contact_reply_contact"] == "Контакт для ответа"
+    assert "email" not in notification
+
 
 def test_validation_and_honeypot(tmp_path):
     client, _ = make_client(tmp_path)
@@ -152,6 +190,8 @@ def test_html_escaping():
     body = format_message(subject="<x>", name="A&B", email="a@example.org", message="<script>")
     assert "&lt;x&gt;" in body and "&lt;script&gt;" in body and "A&amp;B" in body
     assert "<script>" not in body
+    body = format_message(subject="x", name="", reply_contact="@someone <b>&", message="m")
+    assert "<b>Contact information:</b> @someone &lt;b&gt;&amp;" in body
 
 def test_contact_notification_uses_configured_labels_and_short_language(tmp_path):
     client, telegram = make_client(tmp_path)
@@ -174,6 +214,18 @@ def test_format_message_uses_configured_contact_copy():
     assert "<b>Тема:</b> Исследование" in body
     assert "<b>Язык:</b> ru" in body
     assert "<b>Имя:</b>" not in body
+
+
+def test_existing_custom_locales_get_reply_contact_label(tmp_path):
+    locale_files = Path(main_module.__file__).with_name("default_locales")
+    for language in ("en", "ru"):
+        legacy = yaml.safe_load((locale_files / f"{language}.yaml").read_text(encoding="utf-8"))
+        del legacy["contact_reply_contact"]
+        (tmp_path / f"{language}.yaml").write_text(yaml.safe_dump(legacy), encoding="utf-8")
+    locales = Locales(tmp_path, ("en", "ru"), "en")
+    assert locales.get("contact_reply_contact", "en") == "Contact information"
+    assert locales.get("contact_reply_contact", "ru") == "Контакт для ответа"
+
 
 def test_telegram_adapter_separates_rejection_from_transport(monkeypatch):
     class Response:
@@ -206,6 +258,13 @@ def test_telegram_adapter_separates_rejection_from_transport(monkeypatch):
         pass
     else:
         raise AssertionError("Telegram transport uncertainty was not classified")
+
+    class InconclusiveClient(Client):
+        response = Response(408, {"description": "a provider response may include private data"})
+
+    monkeypatch.setattr(telegram_module.httpx, "AsyncClient", lambda **kwargs: InconclusiveClient())
+    with pytest.raises(TelegramTransportError, match="inconclusive"):
+        asyncio.run(client.send_text("mail body", topic_id=73))
 
 def test_conversation_routes_and_update_dedup_persist(tmp_path):
     path = tmp_path / "routes.sqlite3"

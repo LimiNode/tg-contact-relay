@@ -8,7 +8,8 @@ bot:
 
 features:
   telegram_relay: true
-  web_contact_api: true # false starts only Telegram polling; no HTTP listener
+  web_contact_api: true # false disables the HTTP listener
+  email_relay: false
   forum_topics: true
   attachments: true
   captcha: true # verification for the public website form
@@ -41,6 +42,10 @@ captcha:
   expected_hostname: example.com
   expected_action: contact
 
+privacy:
+  require_consent: false
+  consent_version: ""
+
 # Relative paths are resolved next to this YAML file, not the shell cwd.
 storage:
   database: data/relay.sqlite3
@@ -50,3 +55,18 @@ localization:
 
 logging:
   level: INFO
+
+# Optional inbound mailbox notifications. Credentials and topic ID stay in .env.
+# Implicit TLS and certificate verification are always enabled.
+email:
+  imap:
+    host: imap.example.com
+    port: 993
+    tls: true
+  folder: INBOX
+  poll_interval_seconds: 60
+  forward_attachments: false
+  mark_as_read: false
+  import_existing_messages: false
+  max_message_bytes: 5242880
+  max_attachment_bytes: 2097152

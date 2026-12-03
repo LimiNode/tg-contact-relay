@@ -16,3 +16,9 @@
 - SQLite is intended for independent low-volume instances.
 - HTTP inquiries have no durable reconciliation journal in this beta.
   A retained rate-limit slot is not a delivery record or proof of receipt.
+- Incoming HMAC keys are bounded to 10,000 and expire after inactivity. A full
+  map rejects new keys rather than evicting an active limit. Background cleanup
+  runs every 30 seconds; SQLite events remain for the longer of the per-IP
+  window and rolling global day. No message content is added for this cleanup.
+- Configure `privacy.require_consent` and `privacy.consent_version` where needed.
+  This records a notification note, not a claim of legal compliance.

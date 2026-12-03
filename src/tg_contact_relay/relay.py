@@ -117,7 +117,7 @@ class TelegramRelay:
             return
         thread = getattr(message, "message_thread_id", None)
         if admin:
-            if not thread or thread in {self.settings.telegram_website_topic_id, self.settings.telegram_system_topic_id}:
+            if not thread or thread in {self.settings.telegram_website_topic_id, self.settings.telegram_system_topic_id, self.settings.telegram_email_topic_id}:
                 return
             dialog = self.store.get_dialog_by_thread(thread)
             if dialog is None:

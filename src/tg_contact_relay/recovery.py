@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
+from contextlib import closing
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -30,6 +32,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     list_parser = subparsers.add_parser("list", help="List delivery claims")
     list_parser.add_argument("--state", choices=sorted(ConversationStore.DELIVERY_STATES))
 
+    email_list = subparsers.add_parser("email-list", help="Inspect email delivery metadata without reading mail")
+    email_list.add_argument("--state", choices=("pending", "delivered", "retry", "uncertain", "skipped"), default="uncertain")
+    email_list.add_argument("--limit", type=int, default=100)
+
+    purge = subparsers.add_parser("purge-routes", help="Remove Reply mappings of a closed conversation")
+    purge.add_argument("--user-id", type=int, required=True)
+
     resolve = subparsers.add_parser("resolve", help="Confirm delivery without restoring Reply context, or request a new submission")
     resolve.add_argument("--source-chat", required=True, type=int)
     resolve.add_argument("--source-message", required=True, type=int)
@@ -38,6 +47,32 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if not Path(args.database).is_file():
         parser.error("Instance database does not exist")
+
+    if args.command == "email-list":
+        if not 1 <= args.limit <= 500:
+            parser.error("--limit must be between 1 and 500")
+        uri = Path(args.database).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'email_deliveries'").fetchone() is None:
+                print("No email delivery metadata.")
+                return
+            rows = conn.execute(
+                "SELECT mailbox, folder, uidvalidity, uid, state, updated_at FROM email_deliveries WHERE state = ? ORDER BY updated_at, uid LIMIT ?",
+                (args.state, args.limit),
+            ).fetchall()
+        print("mailbox\tfolder\tuidvalidity\tuid\tstate\tupdated_at")
+        for row in rows:
+            print("\t".join(str(value) for value in row))
+        return
+
+    if args.command == "purge-routes":
+        try:
+            with ProcessLock(args.database):
+                removed = ConversationStore(args.database).purge_closed_routes(args.user_id)
+        except (ValueError, RuntimeError) as exc:
+            raise SystemExit(str(exc)) from None
+        print(f"Removed {removed} Reply routes. Delivery claims and active rate limits are retained.")
+        return
 
     if args.command == "list":
         _records(ConversationStore(args.database), args.state)
