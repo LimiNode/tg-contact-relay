@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import time
 from collections import defaultdict
 from contextlib import suppress, nullcontext
 from typing import Any
@@ -51,6 +52,7 @@ class TelegramRelay:
         self._delivery_locks = defaultdict(asyncio.Lock)
         self._stopped = asyncio.Event()
         self._pending = 0
+        self._ack_tasks: set[asyncio.Task] = set()
 
     def _language(self, message: Any) -> str:
         language = getattr(getattr(message, "from_user", None), "language_code", "") or ""
@@ -96,6 +98,52 @@ class TelegramRelay:
             return f"{value} min." if self._language(message) == "en" else f"{value} мин."
         value = math.ceil(seconds / 3600)
         return f"{value} h" if self._language(message) == "en" else f"{value} ч."
+
+    def _ack_text(self, message: Any, seconds: int) -> str:
+        text = self._text("delivered", message)
+        if self.settings.delivery_ack_countdown and seconds > 0:
+            text += "\n" + self._text("delivered_countdown", message, seconds=seconds)
+        return text
+
+    async def _delivery_ack(self, message: Any) -> None:
+        if not self.settings.delivery_ack_enabled or self._stopped.is_set():
+            return
+        seconds = self.settings.delivery_ack_delete_after_seconds
+        if seconds and len(self._ack_tasks) >= self.settings.queue_limit:
+            logger.warning("Delivery acknowledgement capacity reached")
+            return
+        try:
+            sent = await message.answer(self._ack_text(message, seconds))
+        except (TelegramAPIError, OSError, asyncio.TimeoutError) as exc:
+            logger.warning("Delivery acknowledgement send failed (%s)", type(exc).__name__)
+            return
+        if seconds and not self._stopped.is_set():
+            task = asyncio.create_task(self._expire_ack(message, sent.message_id, time.monotonic() + seconds), name="delivery-ack")
+            self._ack_tasks.add(task)
+            task.add_done_callback(self._ack_tasks.discard)
+
+    async def _expire_ack(self, message: Any, ack_id: int, deadline: float) -> None:
+        try:
+            if self.settings.delivery_ack_countdown:
+                interval = self.settings.delivery_ack_countdown_interval_seconds
+                while deadline - time.monotonic() > interval:
+                    await asyncio.sleep(interval)
+                    seconds = math.ceil(deadline - time.monotonic())
+                    if seconds <= 0:
+                        break
+                    try:
+                        await self.bot.edit_message_text(chat_id=message.chat.id, message_id=ack_id, text=self._ack_text(message, seconds))
+                    except TelegramRetryAfter as exc:
+                        # Stop countdown edits and respect the server's backoff before deletion.
+                        deadline = max(deadline, time.monotonic() + exc.retry_after)
+                        break
+                    except (TelegramAPIError, OSError, asyncio.TimeoutError) as exc:
+                        logger.warning("Delivery acknowledgement edit failed (%s)", type(exc).__name__)
+                        break
+            await asyncio.sleep(max(0, deadline - time.monotonic()))
+            await self._call(self.bot.delete_message, chat_id=message.chat.id, message_id=ack_id)
+        except (TelegramAPIError, OSError, asyncio.TimeoutError) as exc:
+            logger.warning("Delivery acknowledgement cleanup failed (%s)", type(exc).__name__)
 
     async def _allow_user(self, message: Any) -> bool:
         retry_after = self.store.reserve_user_message(
@@ -289,8 +337,6 @@ class TelegramRelay:
                     target_chat_id=target,
                 )
                 self.store.delivery_state(message.chat.id, item.message_id, target, "delivered")
-            if not admin:
-                await self._notice(message, "delivered")
         except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable):
             for item in messages:
                 # A later SQLite failure can occur after an earlier item has
@@ -299,6 +345,9 @@ class TelegramRelay:
                 with suppress(ValueError):
                     self.store.delivery_state(message.chat.id, item.message_id, target, "uncertain")
             raise
+        if not admin:
+            # Notification failures must never change a confirmed delivery claim.
+            await self._delivery_ack(message)
 
     async def validate_telegram(self):
         chat = await self.bot.get_chat(self.admin_chat_id)
@@ -354,6 +403,11 @@ class TelegramRelay:
 
     async def stop(self):
         self._stopped.set()
+        tasks = list(self._ack_tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._ack_tasks.clear()
         await self.bot.session.close()
 
     async def send_system_notice(self, text: str):

@@ -1,5 +1,21 @@
 # Ubuntu Server 24.04 multi-instance deployment
 
+## Optional delivery acknowledgements
+
+`notifications.delivery_ack` accepts `enabled` (default true),
+`delete_after_seconds` (default 0, integer 0–86400), `countdown` (default false)
+and `countdown_interval_seconds` (default 2, positive integer). Zero keeps the
+notification in history. Existing configurations and locales keep working;
+`delivered_countdown` is optional and has a RU/EN fallback with `{seconds}`.
+
+Deletion and countdown edits run as bounded in-memory tasks, with at most
+`rate_limit.queue_limit` active acknowledgement timers. At capacity, only the
+new acknowledgement is skipped; message delivery still completes. Only the
+bot's returned acknowledgement ID in the user's private chat is edited or
+deleted. Telegram throttling may delay cleanup; API failures never downgrade
+the delivered inquiry. Timers are cancelled before the bot session closes.
+They are best effort and are not restored after a process restart.
+
 Install the code once under `/opt/tg-contact-relay` and create a Python 3.12
 virtual environment. Store each instance's `.env` and `config.yaml` under
 `/etc/tg-contact-relay/<instance>/`, with `.env` mode `0600`, and its SQLite
