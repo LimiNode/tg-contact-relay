@@ -31,6 +31,17 @@ uncertain. A `503` uncertain result is deliberately not an invitation to
 retry automatically because Telegram may already have accepted the message.
 CORS is restricted by `ALLOWED_ORIGINS`.
 
+With `privacy.require_consent: true`, requests must also include the strict
+boolean `consent: true` and a `consent_version` matching the configured ASCII
+identifier. This applies equally to legacy `email` clients. Missing, stale or
+non-boolean consent is rejected with `422`. A localized consent/version note
+is appended to the Telegram notification; no separate consent database is
+created. The instance owner maintains the corresponding document versions.
+
+Messages exceeding Telegram's UTF-16 limit are split into escaped chunks.
+If only part is confirmed, the API reports an uncertain outcome, retaining
+the reservation instead of encouraging an automatic resend.
+
 There is no durable HTTP outbox or per-inquiry reconciliation journal in
 this beta. Retained rate-limit reservations are accounting only, not a record
 that an individual message was delivered. The recovery CLI covers Telegram

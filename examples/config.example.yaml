@@ -42,6 +42,10 @@ captcha:
   expected_hostname: example.com
   expected_action: contact
 
+privacy:
+  require_consent: false
+  consent_version: ""
+
 # Relative paths are resolved next to this YAML file, not the shell cwd.
 storage:
   database: data/relay.sqlite3

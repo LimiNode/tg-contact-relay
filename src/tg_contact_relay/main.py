@@ -5,13 +5,15 @@ import asyncio
 import logging
 import re
 import unicodedata
+import sqlite3
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from .captcha import CaptchaError, CaptchaVerifier
 from .config import Settings
@@ -35,6 +37,15 @@ class ContactPayload(BaseModel):
     message: str = Field(min_length=1, max_length=3000)
     captcha_token: str = Field(default="", max_length=4096)
     website: str = Field(default="", max_length=200)
+    consent: StrictBool = False
+    consent_version: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9._-]*$")
+
+    @field_validator("name", "email", "reply_contact", "message")
+    @classmethod
+    def valid_unicode(cls, value: str | None) -> str | None:
+        if value is not None and any(unicodedata.category(char) == "Cs" for char in value):
+            raise ValueError("unpaired Unicode surrogates are not supported")
+        return value
 
     @field_validator("subject")
     @classmethod
@@ -136,11 +147,20 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
         polling_task = None
         email_worker = None
         email_task = None
+        cleanup_task = None
         stopping = False
         _app.state.polling_status = "starting" if config.telegram_polling_enabled else "disabled"
         _app.state.polling_error = None
         _app.state.email_worker = None
         _app.state.email_status = "starting" if config.email_enabled else "disabled"
+
+        async def cleanup_limits() -> None:
+            while True:
+                try:
+                    await asyncio.to_thread(_app.state.limiter.cleanup)
+                except sqlite3.Error:
+                    logger.error("Rate-limit cleanup failed")
+                await asyncio.sleep(30)
 
         async def run_email() -> None:
             try:
@@ -173,7 +193,7 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
             except Exception as exc:
                 _app.state.polling_status = "failed"
                 _app.state.polling_error = type(exc).__name__
-                logger.exception("Telegram polling failed")
+                logger.error("Telegram polling failed (%s)", type(exc).__name__)
             else:
                 if not stopping:
                     _app.state.polling_status = "stopped"
@@ -200,9 +220,15 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                 _app.state.email_worker = email_worker
                 _app.state.email_status = "running"
                 email_task = asyncio.create_task(run_email(), name="email-relay")
+            if config.web_contact_api and _app.state.limiter is not None:
+                cleanup_task = asyncio.create_task(cleanup_limits(), name="rate-limit-cleanup")
             yield
         finally:
             stopping = True
+            if cleanup_task:
+                cleanup_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await cleanup_task
             if email_worker:
                 with suppress(Exception):
                     email_worker.stop()
@@ -225,6 +251,12 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                     lock.__exit__(None, None, None)
 
     app = FastAPI(title="Contact Relay", version="0.1.0-beta.1", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_payload(_request: Request, error: RequestValidationError):
+        # Keep field diagnostics without reflecting submitted contact details.
+        details = [{key: value for key, value in item.items() if key in {"loc", "msg", "type"}} for item in error.errors()]
+        return JSONResponse(status_code=422, content={"detail": details})
     if config.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(config.allowed_origins), allow_methods=["POST", "OPTIONS"], allow_headers=["Content-Type"], max_age=600)
     app.state.settings = config
@@ -285,6 +317,10 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
             raise HTTPException(status_code=429, detail="too many requests", headers={"Retry-After": str(exc.retry_after)}) from exc
         if payload.website:
             raise HTTPException(status_code=400, detail="invalid request")
+        if config.require_consent and (not payload.consent or payload.consent_version != config.consent_version):
+            raise HTTPException(status_code=422, detail="consent and the current document version are required")
+        if payload.consent and not payload.consent_version:
+            raise HTTPException(status_code=422, detail="consent document version is required")
         if config.captcha_enabled:
             if not payload.captcha_token.strip():
                 raise HTTPException(status_code=400, detail="CAPTCHA verification failed")
@@ -306,6 +342,8 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
             )}
             subject_label = locales.get(f"contact_subject_{payload.subject}", language, bot_name=config.bot_name)
             contact_fields = {"reply_contact": payload.reply_contact} if payload.reply_contact is not None else {"email": payload.email}
+            if payload.consent:
+                contact_fields["consent_note"] = locales.get("contact_consent", language, consent_version=payload.consent_version)
             await app.state.telegram.send_contact(subject=payload.subject, name=payload.name, message=payload.message, locale=language, labels=labels, subject_label=subject_label, **contact_fields)
             app.state.limiter.commit(reservation)
         except TelegramRejectedError as exc:

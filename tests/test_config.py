@@ -56,6 +56,25 @@ def test_bad_yaml_values_rejected(instance, section, key, value):
         Settings.from_files(instance / "config.yaml", environ={})
 
 
+@pytest.mark.parametrize("value", ["", "contains spaces", "x" * 65, "версия", "x\nnext"])
+def test_required_consent_version_is_a_bounded_identifier(instance, value):
+    update_config(instance, "privacy", "require_consent", True)
+    update_config(instance, "privacy", "consent_version", value)
+    with pytest.raises(ConfigError):
+        Settings.from_files(instance / "config.yaml", environ={})
+
+
+def test_consent_configuration_is_optional_and_strict(instance):
+    assert Settings.from_files(instance / "config.yaml", environ={}).require_consent is False
+    update_config(instance, "privacy", "require_consent", True)
+    update_config(instance, "privacy", "consent_version", "2026-12-04")
+    settings = Settings.from_files(instance / "config.yaml", environ={})
+    assert settings.require_consent and settings.consent_version == "2026-12-04"
+    update_config(instance, "privacy", "require_consent", "true")
+    with pytest.raises(ConfigError):
+        Settings.from_files(instance / "config.yaml", environ={})
+
+
 def test_missing_and_duplicate_config_files_are_rejected(instance):
     with pytest.raises(ConfigError, match="does not exist"):
         Settings.from_files(instance / "missing.yaml", environ={})

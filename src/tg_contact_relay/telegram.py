@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -37,7 +38,7 @@ DEFAULT_CONTACT_LABELS = {
 }
 
 
-def format_message(*, subject: str, name: str, message: str, email: str | None = None, reply_contact: str | None = None, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> str:
+def format_message(*, subject: str, name: str, message: str, email: str | None = None, reply_contact: str | None = None, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None, consent_note: str = "") -> str:
     def esc(value: str) -> str:
         return html.escape(value, quote=True)
 
@@ -58,7 +59,26 @@ def format_message(*, subject: str, name: str, message: str, email: str | None =
     )
     if locale:
         lines.append(f"<b>{esc(text['contact_locale'])}:</b> {esc(locale)}")
+    if consent_note:
+        lines.append(esc(consent_note))
     return "\n".join(lines)
+
+
+def _split_text(value: str) -> list[str]:
+    chunks = []
+    current = []
+    units = 0
+    for char in value:
+        size = 2 if ord(char) > 0xFFFF else 1
+        if units + size > 4000:
+            chunks.append("".join(current))
+            current = []
+            units = 0
+        current.append(char)
+        units += size
+    if current:
+        chunks.append("".join(current))
+    return chunks
 
 
 @dataclass(slots=True)
@@ -68,12 +88,22 @@ class TelegramClient:
     timeout: float = 10.0
     website_topic_id: int | None = None
 
-    async def send_contact(self, *, subject: str, name: str, message: str, email: str | None = None, reply_contact: str | None = None, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None) -> None:
-        await self.send_text(
-            format_message(subject=subject, name=name, email=email, reply_contact=reply_contact, message=message, locale=locale, labels=labels, subject_label=subject_label),
-            topic_id=self.website_topic_id,
-            parse_mode="HTML",
-        )
+    async def send_contact(self, *, subject: str, name: str, message: str, email: str | None = None, reply_contact: str | None = None, locale: str = "", labels: Mapping[str, str] | None = None, subject_label: str | None = None, consent_note: str = "") -> None:
+        body = format_message(subject=subject, name=name, email=email, reply_contact=reply_contact, message=message, locale=locale, labels=labels, subject_label=subject_label, consent_note=consent_note)
+        plain = html.unescape(re.sub(r"</?b>", "", body))
+        if len(plain.encode("utf-16-le")) <= 8000:
+            chunks = [body]
+        else:
+            chunks = [html.escape(chunk, quote=True) for chunk in _split_text(plain)]
+        confirmed = False
+        for chunk in chunks:
+            try:
+                await self.send_text(chunk, topic_id=self.website_topic_id, parse_mode="HTML")
+            except TelegramError as exc:
+                if confirmed and exc.definite:
+                    raise TelegramTransportError("contact delivery was only partially confirmed") from None
+                raise
+            confirmed = True
 
     async def send_text(self, text: str, *, topic_id: int | None, parse_mode: str | None = None) -> None:
         payload: dict[str, Any] = {"chat_id": self.chat_id, "text": text, "disable_web_page_preview": True}

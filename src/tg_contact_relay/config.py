@@ -54,6 +54,7 @@ _SCHEMA = {
     "web_rate_limit": {"messages", "window_seconds", "global_per_day", "incoming_requests", "incoming_window_seconds"},
     "http": {"host", "port", "allowed_origins", "trusted_proxy_ips", "request_timeout_seconds", "max_request_bytes"},
     "captcha": {"expected_hostname", "expected_action"},
+    "privacy": {"require_consent", "consent_version"},
     "storage": {"database"},
     "localization": {"directory"},
     "logging": {"level"},
@@ -178,6 +179,8 @@ class Settings:
     email_import_existing_messages: bool = False
     email_max_message_bytes: int = 5 * 1024 * 1024
     email_max_attachment_bytes: int = 2 * 1024 * 1024
+    require_consent: bool = False
+    consent_version: str = ""
 
     @classmethod
     def from_files(cls, config_path: str | Path, env_path: str | Path | None = None, *, environ: Mapping[str, str] | None = None, validate_locales: bool = True) -> "Settings":
@@ -205,7 +208,11 @@ class Settings:
 
     @classmethod
     def _build(cls, s: dict[str, dict[str, Any]], env: Mapping[str, str], base: Path, *, validate_locales: bool) -> "Settings":
-        instance, bot, f, rate, web, http, captcha, storage, localization, logging, email = (s[key] for key in _SCHEMA)
+        instance, bot, f, rate, web, http, captcha, privacy, storage, localization, logging, email = (s[key] for key in _SCHEMA)
+        require_consent = _boolean(privacy.get("require_consent", False), "privacy.require_consent")
+        consent_version = _string(privacy.get("consent_version", ""), "privacy.consent_version", allow_empty=not require_consent)
+        if consent_version and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", consent_version):
+            raise ConfigError("privacy.consent_version must be an identifier of up to 64 ASCII characters")
         name = _string(instance.get("name", "contact-relay"), "instance.name")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", name):
             raise ConfigError("instance.name must contain only letters, digits, hyphen and underscore")
@@ -306,6 +313,7 @@ class Settings:
             email_import_existing_messages=_boolean(email.get("import_existing_messages", False), "email.import_existing_messages"),
             email_max_message_bytes=_positive(email.get("max_message_bytes", 5 * 1024 * 1024), "email.max_message_bytes", maximum=50 * 1024 * 1024),
             email_max_attachment_bytes=_positive(email.get("max_attachment_bytes", 2 * 1024 * 1024), "email.max_attachment_bytes", maximum=50 * 1024 * 1024),
+            require_consent=require_consent, consent_version=consent_version,
         )
         if settings.email_max_attachment_bytes > settings.email_max_message_bytes:
             raise ConfigError("email.max_attachment_bytes must not exceed email.max_message_bytes")

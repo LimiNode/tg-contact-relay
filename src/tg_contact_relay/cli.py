@@ -71,7 +71,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             server.should_exit = True
 
         app = create_app(settings, on_polling_failure=stop_after_polling_failure, on_email_failure=stop_after_polling_failure)
-        server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False))
+        server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False, access_log=False))
         server.run()
         if polling_failed or not server.started:
             raise SystemExit(1)

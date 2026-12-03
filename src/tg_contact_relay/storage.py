@@ -276,6 +276,17 @@ class ConversationStore:
     def close(self) -> None:
         return None
 
+    def purge_closed_routes(self, user_id: int) -> int:
+        """Remove obsolete Reply mappings while preserving duplicate claims."""
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            dialog = conn.execute("SELECT status FROM relay_dialogs WHERE user_id = ?", (user_id,)).fetchone()
+            if dialog is None or dialog[0] != "closed":
+                raise ValueError("Close the conversation before purging its Reply routes")
+            removed = conn.execute("DELETE FROM relay_message_routes WHERE user_id = ?", (user_id,)).rowcount
+            conn.commit()
+            return removed
+
     def bind_identity(self, bot_identity: str, admin_chat_id: int, *, legacy_token: str | None = None) -> None:
         fingerprint = hashlib.sha256(f"bot:{bot_identity}:{admin_chat_id}".encode()).hexdigest()
         legacy_fingerprint = hashlib.sha256(f"{legacy_token}:{admin_chat_id}".encode()).hexdigest() if legacy_token else None

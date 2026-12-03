@@ -245,7 +245,7 @@ class _EmailState:
             )
             conn.commit()
             if previous is not None:
-                log.warning("Mailbox UIDVALIDITY changed. Forwarding resumes with future messages.")
+                log.warning("Mailbox UIDVALIDITY changed. Existing mail may have been skipped. Compare the mailbox with the Email topic before forwarding manually.")
             return cursor, quarantined
 
     def retries(self, validity: int) -> list[int]:
