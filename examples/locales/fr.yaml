@@ -18,7 +18,7 @@ admin_info: 'Conversation nº {number:04d}
 admin_help: 'Commandes : /info, /ban, /unban, /close. Utilisez /note suivi d’un texte pour une note interne. Les autres messages
   dans le sujet d’une conversation sont transmis à cet utilisateur.'
 admin_note_saved: La note interne est conservée dans ce sujet. Elle n’a pas été envoyée à l’utilisateur.
-admin_delivery_failed: La réponse n’a pas pu être transmise. L’utilisateur a peut-être bloqué le bot. Vérifiez avant de réessayer.
+admin_delivery_failed: ❌ Impossible d’envoyer le message.
 admin_route_missing: Aucun acheminement univoque vers l’utilisateur pour ce sujet. Rien n’a été envoyé.
 admin_reply_missing: Le message auquel vous répondez n’a pas de route dans cette conversation. Rien n’a été envoyé.
 topic_name: '{name} · Contact'
@@ -111,3 +111,7 @@ email_skip_empty: pièce jointe vide ou invalide
 email_skip_file_size: taille maximale du fichier
 email_skip_total_size: taille totale maximale
 email_skip_mismatch: format incompatible ou encodage invalide
+admin_delivery_uncertain: ⚠️ Impossible de confirmer l’envoi. Le message a peut-être été transmis.
+admin_delivery_partial: ⚠️ L’album n’a été envoyé qu’en partie. Vérifiez les messages reçus avant de l’envoyer à nouveau.
+admin_dialog_blocked: ❌ Cette conversation est bloquée. Utilisez /unban avant de répondre.
+admin_unsupported_type: ❌ Ce type de message n’est pas pris en charge. Envoyez du texte ou une pièce jointe compatible.

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import sqlite3
 import time
 from collections import defaultdict, OrderedDict, deque
 from contextlib import suppress, nullcontext
@@ -12,7 +13,7 @@ from typing import Any
 from aiogram import Bot
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramConflictError, TelegramRetryAfter, TelegramNetworkError, TelegramServerError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramConflictError, TelegramRetryAfter, TelegramNetworkError, TelegramServerError, TelegramForbiddenError, TelegramNotFound, TelegramUnauthorizedError
 from aiogram.types import ReplyParameters
 
 from .config import Settings
@@ -28,6 +29,12 @@ SUPPORTED = {"text", "photo", "document", "video", "animation", "voice", "audio"
 
 class RelayUnavailable(RuntimeError):
     pass
+
+
+class AlbumDeliveryIncomplete(RelayUnavailable):
+    def __init__(self, confirmed_count: int):
+        super().__init__('Telegram skipped album items; routes were not inferred')
+        self.confirmed_count = confirmed_count
 
 
 def topic_error(error: TelegramBadRequest) -> str | None:
@@ -117,7 +124,7 @@ class TelegramRelay:
             key = {'hello': 'hello_text_only', 'unsupported_type': 'unsupported_type_text_only'}.get(key, key)
         if key == "rate_limited" and "retry_after" not in values:
             values["retry_after"] = self._text('retry_moment', message)
-        with suppress(TelegramAPIError):
+        with suppress(TelegramAPIError, OSError, asyncio.TimeoutError):
             await message.answer(self._text(key, message, **values))
 
     def _retry_text(self, message: Any, seconds: int) -> str:
@@ -135,15 +142,19 @@ class TelegramRelay:
             text += "\n" + self._text("delivered_countdown", message, seconds=seconds)
         return text
 
-    async def _delivery_ack(self, message: Any) -> None:
-        if not self.settings.delivery_ack_enabled or self._stopped.is_set():
+    async def _delivery_ack(self, message: Any, *, admin: bool = False) -> None:
+        enabled = self.settings.delivery_ack_admin_enabled if admin else self.settings.delivery_ack_user_enabled
+        if not self.settings.delivery_ack_enabled or not enabled or self._stopped.is_set():
             return
         seconds = self.settings.delivery_ack_delete_after_seconds
         if seconds and len(self._ack_tasks) >= self.settings.queue_limit:
             logger.warning("Delivery acknowledgement capacity reached")
             return
         try:
-            sent = await message.answer(self._ack_text(message, seconds))
+            if admin:
+                sent = await self.bot.send_message(chat_id=message.chat.id, message_thread_id=message.message_thread_id, text=self._ack_text(message, seconds))
+            else:
+                sent = await message.answer(self._ack_text(message, seconds))
         except (TelegramAPIError, OSError, asyncio.TimeoutError) as exc:
             logger.warning("Delivery acknowledgement send failed (%s)", type(exc).__name__)
             return
@@ -326,13 +337,22 @@ class TelegramRelay:
             else:
                 await self._notice(message, "admin_help")
             return
-        if dialog.status == "blocked" or not self._supported(message):
+        if dialog.status == "blocked":
+            await self._notice(message, 'admin_dialog_blocked')
+            return
+        if not all(self._supported(item) for item in (album or [message])):
+            await self._notice(message, 'admin_unsupported_type')
             return
         try:
             await self._deliver(message, dialog, admin=True, album=album)
-        except (TelegramAPIError, OSError, asyncio.TimeoutError):
-            logger.warning("Operator delivery failed")
+        except (TelegramBadRequest, TelegramForbiddenError, TelegramNotFound, TelegramUnauthorizedError, TelegramConflictError, TelegramRetryAfter):
+            logger.warning("Operator delivery rejected")
             await self._notice(message, "admin_delivery_failed")
+        except AlbumDeliveryIncomplete as exc:
+            await self._notice(message, 'admin_delivery_partial' if exc.confirmed_count else 'admin_delivery_failed')
+        except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable, sqlite3.Error):
+            logger.warning("Operator delivery outcome uncertain")
+            await self._notice(message, 'admin_delivery_uncertain')
 
     async def _deliver(self, message: Any, dialog: Dialog, *, admin: bool, album: list[Any] | None = None):
         target = dialog.user_id if admin else self.admin_chat_id
@@ -362,7 +382,7 @@ class TelegramRelay:
                 # option; do not invent ID pairs if Telegram skips an item.
                 copies = await self._call(self.bot.copy_messages, **kwargs, message_ids=[item.message_id for item in messages], remove_caption=False)
                 if len(copies) != len(messages):
-                    raise RelayUnavailable("Telegram skipped an album item; routes were not inferred")
+                    raise AlbumDeliveryIncomplete(len(copies))
             else:
                 if route and route[1] is not None:
                     kwargs["reply_parameters"] = ReplyParameters(message_id=route[1], allow_sending_without_reply=True)
@@ -393,17 +413,16 @@ class TelegramRelay:
                     target_chat_id=target,
                 )
                 self.store.delivery_state(message.chat.id, item.message_id, target, "delivered")
-        except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable):
+        except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable, sqlite3.Error):
             for item in messages:
                 # A later SQLite failure can occur after an earlier item has
                 # already been recorded as delivered. Preserve that definite
                 # outcome and only downgrade still-sending claims.
-                with suppress(ValueError):
+                with suppress(ValueError, sqlite3.Error):
                     self.store.delivery_state(message.chat.id, item.message_id, target, "uncertain")
             raise
-        if not admin:
-            # Notification failures must never change a confirmed delivery claim.
-            await self._delivery_ack(message)
+        # Notification failures must never change a confirmed delivery claim.
+        await self._delivery_ack(message, admin=admin)
 
     async def validate_telegram(self):
         chat = await self.bot.get_chat(self.admin_chat_id)

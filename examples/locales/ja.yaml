@@ -17,7 +17,7 @@ admin_info: '会話 #{number:04d}
   状態: {status}'
 admin_help: 'コマンド: /info、/ban、/unban、/close。内部メモには /note に続けてテキストを入力してください。ユーザーの会話トピック内の他のメッセージは、そのユーザーに送信されます。'
 admin_note_saved: 担当者のメモをこのトピックに保存しました。ユーザーには送信していません。
-admin_delivery_failed: 返信を届けられませんでした。ユーザーがボットをブロックした可能性があります。再送する前に確認してください。
+admin_delivery_failed: ❌ メッセージを送信できませんでした。
 admin_route_missing: このトピックの送信先ユーザーを一意に特定できません。何も送信していません。
 admin_reply_missing: 返信先メッセージに、この会話内の送信経路がありません。何も送信していません。
 topic_name: '{name} · お問い合わせ'
@@ -109,3 +109,7 @@ email_skip_empty: 空または無効な添付ファイル
 email_skip_file_size: ファイルサイズの上限
 email_skip_total_size: 合計サイズの上限
 email_skip_mismatch: 形式の不一致または無効な文字エンコーディング
+admin_delivery_uncertain: ⚠️ 送信を確認できませんでした。メッセージは届いている可能性があります。
+admin_delivery_partial: ⚠️ アルバムの一部のみ送信されました。再送する前に、受信者に届いたメッセージを確認してください。
+admin_dialog_blocked: ❌ この会話はブロックされています。返信前に /unban を使用してください。
+admin_unsupported_type: ❌ この種類のメッセージには対応していません。テキストまたは対応する添付ファイルを送信してください。

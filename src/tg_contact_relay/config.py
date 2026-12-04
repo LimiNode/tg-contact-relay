@@ -191,6 +191,8 @@ class Settings:
     require_consent: bool = False
     consent_version: str = ""
     delivery_ack_enabled: bool = True
+    delivery_ack_user_enabled: bool = True
+    delivery_ack_admin_enabled: bool = False
     delivery_ack_delete_after_seconds: int = 0
     delivery_ack_countdown: bool = False
     delivery_ack_countdown_interval_seconds: int = 2
@@ -225,7 +227,7 @@ class Settings:
         ack = notifications.get("delivery_ack", {})
         if not isinstance(ack, dict):
             raise ConfigError("notifications.delivery_ack must be a mapping")
-        if set(ack) - {"enabled", "delete_after_seconds", "countdown", "countdown_interval_seconds"}:
+        if set(ack) - {"enabled", "user_enabled", "admin_enabled", "delete_after_seconds", "countdown", "countdown_interval_seconds"}:
             raise ConfigError("Unknown keys in notifications.delivery_ack")
         delete_after = ack.get("delete_after_seconds", 0)
         if type(delete_after) is not int or not 0 <= delete_after <= 86400:
@@ -357,6 +359,8 @@ class Settings:
             email_allowed_extensions=_strings(email.get("allowed_extensions", ["txt"]), "email.allowed_extensions"),
             require_consent=require_consent, consent_version=consent_version,
             delivery_ack_enabled=_boolean(ack.get("enabled", True), "notifications.delivery_ack.enabled"),
+            delivery_ack_user_enabled=_boolean(ack.get("user_enabled", True), "notifications.delivery_ack.user_enabled"),
+            delivery_ack_admin_enabled=_boolean(ack.get("admin_enabled", False), "notifications.delivery_ack.admin_enabled"),
             delivery_ack_delete_after_seconds=delete_after,
             delivery_ack_countdown=_boolean(ack.get("countdown", False), "notifications.delivery_ack.countdown"),
             delivery_ack_countdown_interval_seconds=_positive(ack.get("countdown_interval_seconds", 2), "notifications.delivery_ack.countdown_interval_seconds", maximum=86400),

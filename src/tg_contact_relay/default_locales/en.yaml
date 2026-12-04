@@ -18,7 +18,7 @@ admin_info: 'Conversation #{number:04d}
 admin_help: 'Commands: /info, /ban, /unban, /close. Use /note followed by text for a private operator note. Other messages
   in a user topic are delivered to that user.'
 admin_note_saved: Operator note kept in this topic. It was not sent to the user.
-admin_delivery_failed: The reply could not be delivered. The user may have blocked the bot. Check before retrying.
+admin_delivery_failed: ❌ Failed to send the message.
 admin_route_missing: No unambiguous user route for this topic. Nothing was sent.
 admin_reply_missing: The replied-to message has no route in this conversation. Nothing was sent.
 topic_name: '{name} · Contact'
@@ -111,3 +111,7 @@ email_skip_empty: empty or invalid attachment
 email_skip_file_size: file size limit
 email_skip_total_size: total size limit
 email_skip_mismatch: format mismatch or invalid encoding
+admin_delivery_uncertain: ⚠️ Could not confirm delivery. The message may have been delivered.
+admin_delivery_partial: ⚠️ The album was partially sent. Check the recipient’s messages before sending again.
+admin_dialog_blocked: ❌ This dialog is blocked. Use /unban before replying.
+admin_unsupported_type: ❌ This message type is not supported. Send text or a supported attachment.
