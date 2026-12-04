@@ -99,6 +99,7 @@ and [`docs/deployment.md`](docs/deployment.md).
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Languages and explicit Telegram profile synchronization](docs/localization.md)
 - [HTTP API](docs/http-api.md)
 - [Inbound email and provider examples](docs/email.md)
 - [Security and limitations](docs/security.md)

@@ -13,6 +13,12 @@ _OFFICE = {
 }
 _IMAGE = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp'}
 _DANGEROUS = {'exe', 'dll', 'com', 'bat', 'cmd', 'ps1', 'sh', 'js', 'vbs', 'msi', 'scr', 'jar', 'hta', 'lnk'}
+SKIP_REASONS = {
+    'inline forwarding disabled': 'email_skip_inline', 'unsupported format': 'email_skip_format',
+    'unsupported nested attachment': 'email_skip_nested', 'attachment count limit': 'email_skip_count',
+    'empty or invalid attachment': 'email_skip_empty', 'file size limit': 'email_skip_file_size',
+    'total size limit': 'email_skip_total_size', 'format mismatch or invalid encoding': 'email_skip_mismatch',
+}
 
 
 def safe_filename(value: str) -> str:
@@ -49,7 +55,7 @@ def _format_matches(part: EmailMessage, extension: str, data: bytes) -> bool:
     return not any(unicodedata.category(c) in {'Cc', 'Cs'} and c not in '\r\n\t' for c in text)
 
 
-def collect_attachments(message: EmailMessage, *, limit: int, total_limit: int, count_limit: int, inline: bool, allowed: tuple[str, ...]):
+def collect_attachments(message: EmailMessage, *, limit: int, total_limit: int, count_limit: int, inline: bool, allowed: tuple[str, ...], labels=None):
     files: list[tuple[str, bytes]] = []
     skipped: list[str] = []
     total = 0
@@ -90,5 +96,5 @@ def collect_attachments(message: EmailMessage, *, limit: int, total_limit: int, 
                 files.append((name, data))
                 total += len(data)
         if reason:
-            skipped.append(f'{name}: {reason}')
+            skipped.append(f'{name}: {labels.get(reason, reason) if labels else reason}')
     return files, skipped

@@ -1,0 +1,111 @@
+hello: 您好！这里是 {bot_name} 联络机器人。请发送消息或附件以取得联系。
+hello_text_only: 您好！这里是 {bot_name} 联络机器人。请发送消息以取得联系。
+help: 请发送文字或附件以联系 {bot_name}。回复将通过机器人显示在这里。
+blocked: 管理员已暂停此对话。
+rate_limited: 请等待 {retry_after} 后再发送下一条消息。
+delivery_failed: 消息未能送达，请稍后重试。
+unsupported_type: 不支持此消息类型，请发送文字或受支持的附件。
+unsupported_type_text_only: 不支持此消息类型，请发送文字。
+unknown_command: 未知命令。请使用 /help 查看帮助。
+admin_banned: 对话已封禁。
+admin_unbanned: 对话已解封。
+admin_closed: 对话已关闭。用户的下一条消息可重新打开对话。
+admin_info: '对话 #{number:04d}
+
+  用户 ID：{user_id}
+
+  状态：{status}'
+admin_help: 命令：/info、/ban、/unban、/close。在 /note 后输入文字可添加内部备注。用户对话主题中的其他消息将发送给该用户。
+admin_note_saved: 管理员备注已保留在此主题中，未发送给用户。
+admin_delivery_failed: 回复未能送达。用户可能已屏蔽机器人，请确认后再重试。
+admin_route_missing: 此主题没有明确的用户路由，未发送任何内容。
+admin_reply_missing: 所回复的消息在此对话中没有路由，未发送任何内容。
+topic_name: '{name} · 联系'
+topic_header: '对话 #{number:04d}
+
+  姓名：{name}'
+website_header: 新的网站来信
+system_started: '{bot_name} 的 Contact Relay 已启动。'
+contact_title: 新的联系消息
+contact_subject: 主题
+contact_name: 姓名
+contact_email: 电子邮箱
+contact_reply_contact: 回复联系方式
+contact_consent: 已获得数据处理同意。文档版本 {consent_version}。
+contact_message: 消息
+contact_locale: 语言
+contact_subject_collaboration: 合作
+contact_subject_project: 项目或集成
+contact_subject_research: 研究
+contact_subject_media: 媒体
+contact_subject_support: 支持
+contact_subject_question: 问题
+contact_subject_other: 其他
+admin_help_title: 📖 管理命令
+user_help_footer: 请发送消息或附件以取得联系。
+user_help_text_only: 请发送文字消息以取得联系。
+admin_help_context: 帮助、ping 和 health 可在 System、Website、Email 和用户主题中使用。管理命令仅适用于用户对话主题。
+dialog_only: （仅限对话主题）
+command_context: 此处无法使用该命令。请使用 /help 查看允许的使用场景。
+command_health: 查看服务状态
+command_info: 查看对话信息
+command_ban: 封禁此对话
+command_unban: 解封此对话
+command_close: 关闭此对话
+command_note: 添加内部备注
+health_report: 'Contact Relay — {state}
+
+  运行时间：{uptime}
+
+  Telegram 轮询：{polling}
+
+  最近一次成功的 Telegram 轮询：{telegram_age}
+
+  HTTP API：{http}
+
+  SQLite：{database}
+
+  IMAP：{email}
+
+  最近一次成功的 IMAP 轮询：{email_age}
+
+  版本：{version}'
+health_uptime: '{days} 天 {hours} 小时 {minutes} 分 {seconds} 秒'
+health_age: '{seconds} 秒前'
+health_never: 尚无记录
+health_ok: 正常
+health_disabled: 已禁用
+health_starting: 启动中
+health_degraded: 故障
+health_stale: 无进展
+system_degraded: 🟠 Contact Relay：通道或本地组件持续故障
+system_recovered: 🟢 Contact Relay：服务已恢复就绪
+retry_moment: 片刻
+retry_seconds: '{seconds} 秒'
+retry_minutes: '{minutes} 分钟'
+retry_hours: '{hours} 小时'
+delivered: ✅ 消息已发送。
+delivered_countdown: '{seconds} 秒后删除。'
+ping: ✅ 机器人运行正常。
+user_help_title: 📖 可用命令
+command_start: 开始对话
+command_help: 查看可用命令
+command_ping: 检查机器人运行状态
+email_title: 新邮件
+email_from: 发件人
+email_unknown: （未知）
+email_no_subject: （无主题）
+email_no_body: （无正文）
+email_skipped: 已跳过的附件（请查看邮箱原件）：
+email_truncated: '[文本已截断，请查看邮箱中的原件。]'
+email_size_limit: 新邮件超出转发大小限制，请查看邮箱中的原件。
+email_mime_limit: 新邮件超出 MIME 结构限制，请查看邮箱中的原件。
+email_decode_error: 无法解码新邮件，请查看邮箱中的原件。
+email_skip_inline: 已禁用内嵌图片转发
+email_skip_format: 不支持的格式
+email_skip_nested: 不支持的嵌套附件
+email_skip_count: 附件数量限制
+email_skip_empty: 附件为空或无效
+email_skip_file_size: 文件大小限制
+email_skip_total_size: 总大小限制
+email_skip_mismatch: 格式不匹配或编码无效

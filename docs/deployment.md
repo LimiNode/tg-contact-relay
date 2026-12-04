@@ -13,8 +13,10 @@ ages and the installed package version, without IDs, paths or credentials.
 They have a separate bounded limit of ten commands per chat/user per minute.
 `/help`, `/ping` and `/health` work in reserved service topics. Dialog management
 commands remain limited to user topics. One registry drives help, context checks
-and RU/EN Telegram menus; administrative menus use explicit chat-member scopes.
+and localized Telegram menus; administrative menus use explicit chat-member scopes.
 Menus never grant authorization. New locale keys are optional for old instances.
+Profile and menu changes require explicit `--sync-profile`; service startup never
+writes them. Preview with `--dry-run`, then apply and verify. See [localization](localization.md).
 
 To enable watchdog, install this override for a tested instance:
 

@@ -1,0 +1,114 @@
+hello: ¡Hola! Este es el bot de contacto de {bot_name}. Envía un mensaje o un archivo adjunto para ponerte en contacto.
+hello_text_only: ¡Hola! Este es el bot de contacto de {bot_name}. Envía un mensaje para ponerte en contacto.
+help: Envía texto o un archivo adjunto para contactar con {bot_name}. La respuesta llegará aquí a través del bot.
+blocked: El operador ha bloqueado esta conversación.
+rate_limited: Espera {retry_after} antes de enviar otro mensaje.
+delivery_failed: No se pudo entregar el mensaje. Inténtalo más tarde.
+unsupported_type: Este tipo de mensaje no es compatible. Envía texto o un archivo adjunto compatible.
+unsupported_type_text_only: Este tipo de mensaje no es compatible. Envía texto.
+unknown_command: Comando desconocido. Usa /help para obtener ayuda.
+admin_banned: Conversación bloqueada.
+admin_unbanned: Conversación desbloqueada.
+admin_closed: Conversación cerrada. El próximo mensaje del usuario puede volver a abrirla.
+admin_info: 'Conversación #{number:04d}
+
+  ID del usuario: {user_id}
+
+  Estado: {status}'
+admin_help: 'Comandos: /info, /ban, /unban, /close. Usa /note seguido de texto para una nota interna. Los demás mensajes en
+  el tema de una conversación se envían a ese usuario.'
+admin_note_saved: La nota interna se ha guardado en este tema. No se ha enviado al usuario.
+admin_delivery_failed: No se pudo entregar la respuesta. Es posible que el usuario haya bloqueado al bot. Compruébalo antes
+  de reintentar.
+admin_route_missing: No hay una ruta inequívoca al usuario para este tema. No se ha enviado nada.
+admin_reply_missing: El mensaje al que respondes no tiene una ruta en esta conversación. No se ha enviado nada.
+topic_name: '{name} · Contacto'
+topic_header: 'Conversación #{number:04d}
+
+  Nombre: {name}'
+website_header: Nueva consulta desde el sitio web
+system_started: Contact Relay iniciado para {bot_name}.
+contact_title: Nuevo mensaje de contacto
+contact_subject: Asunto
+contact_name: Nombre
+contact_email: Correo electrónico
+contact_reply_contact: Contacto para la respuesta
+contact_consent: Consentimiento para el tratamiento de datos recibido. Versión del documento {consent_version}.
+contact_message: Mensaje
+contact_locale: Idioma
+contact_subject_collaboration: Colaboración
+contact_subject_project: Proyecto o integración
+contact_subject_research: Investigación
+contact_subject_media: Medios
+contact_subject_support: Apoyo
+contact_subject_question: Pregunta
+contact_subject_other: Otro
+admin_help_title: 📖 Comandos de administración
+user_help_footer: Envía un mensaje o un archivo adjunto para ponerte en contacto.
+user_help_text_only: Envía un mensaje de texto para ponerte en contacto.
+admin_help_context: La ayuda, ping y health están disponibles en System, Website, Email y los temas de usuarios. Los comandos
+  de gestión solo funcionan en el tema de una conversación de usuario.
+dialog_only: (solo en el tema de la conversación)
+command_context: Este comando no está disponible aquí. Usa /help para ver los contextos permitidos.
+command_health: Ver el estado del servicio
+command_info: Ver información de la conversación
+command_ban: Bloquear esta conversación
+command_unban: Desbloquear esta conversación
+command_close: Cerrar esta conversación
+command_note: Dejar una nota interna
+health_report: 'Contact Relay — {state}
+
+  Tiempo de actividad: {uptime}
+
+  Consultas a Telegram: {polling}
+
+  Última consulta correcta a Telegram: {telegram_age}
+
+  HTTP API: {http}
+
+  SQLite: {database}
+
+  IMAP: {email}
+
+  Última consulta correcta a IMAP: {email_age}
+
+  Versión: {version}'
+health_uptime: '{days} d {hours} h {minutes} min {seconds} s'
+health_age: hace {seconds} s
+health_never: todavía no
+health_ok: OK
+health_disabled: desactivado
+health_starting: iniciando
+health_degraded: con fallos
+health_stale: sin progreso
+system_degraded: '🟠 Contact Relay: fallo prolongado de un canal o componente local'
+system_recovered: '🟢 Contact Relay: servicio listo de nuevo'
+retry_moment: un momento
+retry_seconds: '{seconds} s'
+retry_minutes: '{minutes} min'
+retry_hours: '{hours} h'
+delivered: ✅ Mensaje enviado.
+delivered_countdown: Se eliminará en {seconds} s.
+ping: ✅ El bot está funcionando.
+user_help_title: 📖 Comandos disponibles
+command_start: Iniciar una conversación
+command_help: Ver los comandos disponibles
+command_ping: Comprobar el funcionamiento del bot
+email_title: Nuevo correo
+email_from: De
+email_unknown: (desconocido)
+email_no_subject: (sin asunto)
+email_no_body: (sin texto)
+email_skipped: 'Archivos adjuntos omitidos (consulta el original en el buzón):'
+email_truncated: '[Texto recortado. Consulta el original en el buzón.]'
+email_size_limit: El nuevo correo supera el límite de tamaño de reenvío. Consulta el original en el buzón.
+email_mime_limit: El nuevo correo supera el límite de estructura MIME. Consulta el original en el buzón.
+email_decode_error: No se pudo decodificar el nuevo correo. Consulta el original en el buzón.
+email_skip_inline: reenvío de imágenes incrustadas desactivado
+email_skip_format: formato no compatible
+email_skip_nested: archivo adjunto anidado no compatible
+email_skip_count: límite de cantidad de archivos adjuntos
+email_skip_empty: archivo adjunto vacío o inválido
+email_skip_file_size: límite de tamaño del archivo
+email_skip_total_size: límite de tamaño total
+email_skip_mismatch: formato incompatible o codificación inválida

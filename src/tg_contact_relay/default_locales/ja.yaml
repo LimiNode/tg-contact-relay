@@ -1,0 +1,111 @@
+hello: こんにちは！{bot_name} のお問い合わせボットです。メッセージや添付ファイルを送信してご連絡ください。
+hello_text_only: こんにちは！{bot_name} のお問い合わせボットです。メッセージを送信してご連絡ください。
+help: '{bot_name} へのご連絡は、テキストや添付ファイルを送信してください。返信はこのチャットにボットから届きます。'
+blocked: この会話は担当者によってブロックされています。
+rate_limited: 次のメッセージを送信するまで {retry_after} お待ちください。
+delivery_failed: メッセージを届けられませんでした。しばらくしてからもう一度お試しください。
+unsupported_type: この種類のメッセージには対応していません。テキストまたは対応する添付ファイルを送信してください。
+unsupported_type_text_only: この種類のメッセージには対応していません。テキストを送信してください。
+unknown_command: 不明なコマンドです。/help で使い方をご確認ください。
+admin_banned: 会話をブロックしました。
+admin_unbanned: 会話のブロックを解除しました。
+admin_closed: 会話を閉じました。ユーザーからの次のメッセージで再開できます。
+admin_info: '会話 #{number:04d}
+
+  ユーザー ID: {user_id}
+
+  状態: {status}'
+admin_help: 'コマンド: /info、/ban、/unban、/close。内部メモには /note に続けてテキストを入力してください。ユーザーの会話トピック内の他のメッセージは、そのユーザーに送信されます。'
+admin_note_saved: 担当者のメモをこのトピックに保存しました。ユーザーには送信していません。
+admin_delivery_failed: 返信を届けられませんでした。ユーザーがボットをブロックした可能性があります。再送する前に確認してください。
+admin_route_missing: このトピックの送信先ユーザーを一意に特定できません。何も送信していません。
+admin_reply_missing: 返信先メッセージに、この会話内の送信経路がありません。何も送信していません。
+topic_name: '{name} · お問い合わせ'
+topic_header: '会話 #{number:04d}
+
+  名前: {name}'
+website_header: ウェブサイトからの新しいお問い合わせ
+system_started: '{bot_name} の Contact Relay が起動しました。'
+contact_title: 新しいお問い合わせ
+contact_subject: 件名
+contact_name: 名前
+contact_email: メールアドレス
+contact_reply_contact: 返信先の連絡先
+contact_consent: データ処理への同意を受領しました。文書のバージョン {consent_version}。
+contact_message: メッセージ
+contact_locale: 言語
+contact_subject_collaboration: 協力
+contact_subject_project: プロジェクト・連携
+contact_subject_research: 研究
+contact_subject_media: メディア
+contact_subject_support: 支援
+contact_subject_question: 質問
+contact_subject_other: その他
+admin_help_title: 📖 管理コマンド
+user_help_footer: メッセージや添付ファイルを送信してご連絡ください。
+user_help_text_only: テキストメッセージを送信してご連絡ください。
+admin_help_context: ヘルプ、ping、health は System、Website、Email、ユーザートピックで利用できます。管理操作はユーザーの会話トピック内でのみ利用できます。
+dialog_only: （会話トピック内のみ）
+command_context: ここではこのコマンドを利用できません。利用可能な場所は /help でご確認ください。
+command_health: サービスの状態を表示する
+command_info: 会話の情報を表示する
+command_ban: この会話をブロックする
+command_unban: この会話のブロックを解除する
+command_close: この会話を閉じる
+command_note: 内部メモを残す
+health_report: 'Contact Relay — {state}
+
+  稼働時間: {uptime}
+
+  Telegram ポーリング: {polling}
+
+  最後に成功した Telegram ポーリング: {telegram_age}
+
+  HTTP API: {http}
+
+  SQLite: {database}
+
+  IMAP: {email}
+
+  最後に成功した IMAP ポーリング: {email_age}
+
+  バージョン: {version}'
+health_uptime: '{days} 日 {hours} 時間 {minutes} 分 {seconds} 秒'
+health_age: '{seconds} 秒前'
+health_never: まだありません
+health_ok: 正常
+health_disabled: 無効
+health_starting: 起動中
+health_degraded: 障害あり
+health_stale: 進行なし
+system_degraded: '🟠 Contact Relay: 通信経路またはローカルコンポーネントの障害が長時間続いています'
+system_recovered: '🟢 Contact Relay: サービスが利用可能な状態に戻りました'
+retry_moment: しばらく
+retry_seconds: '{seconds} 秒'
+retry_minutes: '{minutes} 分'
+retry_hours: '{hours} 時間'
+delivered: ✅ メッセージを送信しました。
+delivered_countdown: '{seconds} 秒後に削除されます。'
+ping: ✅ ボットは正常に動作しています。
+user_help_title: 📖 利用可能なコマンド
+command_start: 会話を開始する
+command_help: コマンド一覧を表示する
+command_ping: ボットの動作を確認する
+email_title: 新しいメール
+email_from: 差出人
+email_unknown: （不明）
+email_no_subject: （件名なし）
+email_no_body: （本文なし）
+email_skipped: 転送を省略した添付ファイル（メールボックスの原本をご確認ください）：
+email_truncated: '[本文を省略しました。メールボックスの原本をご確認ください。]'
+email_size_limit: 新しいメールは転送サイズの上限を超えています。メールボックスの原本をご確認ください。
+email_mime_limit: 新しいメールは MIME 構造の上限を超えています。メールボックスの原本をご確認ください。
+email_decode_error: 新しいメールをデコードできませんでした。メールボックスの原本をご確認ください。
+email_skip_inline: 埋め込み画像の転送は無効です
+email_skip_format: 対応していない形式
+email_skip_nested: 対応していない入れ子の添付ファイル
+email_skip_count: 添付ファイル数の上限
+email_skip_empty: 空または無効な添付ファイル
+email_skip_file_size: ファイルサイズの上限
+email_skip_total_size: 合計サイズの上限
+email_skip_mismatch: 形式の不一致または無効な文字エンコーディング

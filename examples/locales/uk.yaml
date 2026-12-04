@@ -1,0 +1,113 @@
+hello: Вітаємо! Це контактний бот {bot_name}. Надішліть повідомлення або вкладення для зв’язку.
+hello_text_only: Вітаємо! Це контактний бот {bot_name}. Надішліть повідомлення для зв’язку.
+help: Надішліть текст або вкладення, щоб зв’язатися з {bot_name}. Відповідь надійде тут через бота.
+blocked: Цей діалог зараз заблоковано оператором.
+rate_limited: Зачекайте {retry_after}, перш ніж надсилати наступне повідомлення.
+delivery_failed: Не вдалося доставити повідомлення. Спробуйте пізніше.
+unsupported_type: Цей тип повідомлення не підтримується. Надішліть текст або підтримуване вкладення.
+unsupported_type_text_only: Цей тип повідомлення не підтримується. Надішліть текст.
+unknown_command: Невідома команда. Скористайтеся /help для довідки.
+admin_banned: Діалог заблоковано.
+admin_unbanned: Діалог розблоковано.
+admin_closed: Діалог закрито. Наступне повідомлення користувача може відкрити його знову.
+admin_info: 'Діалог №{number:04d}
+
+  ID користувача: {user_id}
+
+  Стан: {status}'
+admin_help: 'Команди: /info, /ban, /unban, /close. Використовуйте /note з текстом для внутрішньої нотатки. Інші повідомлення
+  в темі діалогу надсилаються користувачеві.'
+admin_note_saved: Нотатку оператора збережено в цій темі. Користувачеві її не надіслано.
+admin_delivery_failed: Не вдалося доставити відповідь. Можливо, користувач заблокував бота. Перевірте перед повторною спробою.
+admin_route_missing: Для цієї теми немає однозначного маршруту до користувача. Нічого не надіслано.
+admin_reply_missing: Повідомлення, на яке ви відповідаєте, не має маршруту в цьому діалозі. Нічого не надіслано.
+topic_name: '{name} · Контакт'
+topic_header: 'Діалог №{number:04d}
+
+  Ім’я: {name}'
+website_header: Нове звернення із сайту
+system_started: Contact Relay запущено для {bot_name}.
+contact_title: Нове звернення
+contact_subject: Тема
+contact_name: Ім’я
+contact_email: Електронна пошта
+contact_reply_contact: Контакт для відповіді
+contact_consent: Згоду на обробку даних отримано. Версія документа {consent_version}.
+contact_message: Повідомлення
+contact_locale: Мова
+contact_subject_collaboration: Співпраця
+contact_subject_project: Проєкт або інтеграція
+contact_subject_research: Дослідження
+contact_subject_media: Медіа
+contact_subject_support: Підтримка
+contact_subject_question: Запитання
+contact_subject_other: Інше
+admin_help_title: 📖 Команди керування
+user_help_footer: Надішліть повідомлення або вкладення для зв’язку.
+user_help_text_only: Надішліть текстове повідомлення для зв’язку.
+admin_help_context: Довідка, ping і health доступні в System, Website, Email і темах користувачів. Керування — лише в темі
+  діалогу користувача.
+dialog_only: (лише в темі діалогу)
+command_context: Ця команда тут недоступна. Дозволені контексти наведено в /help.
+command_health: Перевірити стан служби
+command_info: Відомості про діалог
+command_ban: Заблокувати діалог
+command_unban: Розблокувати діалог
+command_close: Закрити діалог
+command_note: Залишити внутрішню нотатку
+health_report: 'Contact Relay — {state}
+
+  Час роботи: {uptime}
+
+  Опитування Telegram: {polling}
+
+  Останнє успішне опитування Telegram: {telegram_age}
+
+  HTTP API: {http}
+
+  SQLite: {database}
+
+  IMAP: {email}
+
+  Останнє успішне опитування IMAP: {email_age}
+
+  Версія: {version}'
+health_uptime: '{days} д. {hours} год. {minutes} хв. {seconds} с.'
+health_age: '{seconds} с тому'
+health_never: ще не було
+health_ok: OK
+health_disabled: вимкнено
+health_starting: запускається
+health_degraded: збій
+health_stale: немає прогресу
+system_degraded: '🟠 Contact Relay: тривалий збій каналу або локального компонента'
+system_recovered: '🟢 Contact Relay: готовність служби відновлено'
+retry_moment: трохи
+retry_seconds: '{seconds} с'
+retry_minutes: '{minutes} хв'
+retry_hours: '{hours} год'
+delivered: ✅ Повідомлення надіслано.
+delivered_countdown: Видалення через {seconds} с.
+ping: ✅ Бот працює.
+user_help_title: 📖 Доступні команди
+command_start: Почати спілкування
+command_help: Список доступних команд
+command_ping: Перевірити роботу бота
+email_title: Новий лист
+email_from: Відправник
+email_unknown: (невідомий)
+email_no_subject: (без теми)
+email_no_body: (немає тексту)
+email_skipped: 'Пропущені вкладення (див. оригінал у пошті):'
+email_truncated: '[Текст скорочено. Оригінал доступний у поштовій скриньці.]'
+email_size_limit: Новий лист перевищує ліміт розміру пересилання. Оригінал доступний у поштовій скриньці.
+email_mime_limit: Новий лист перевищує ліміт структури MIME. Оригінал доступний у поштовій скриньці.
+email_decode_error: Не вдалося декодувати новий лист. Оригінал доступний у поштовій скриньці.
+email_skip_inline: пересилання вбудованих зображень вимкнено
+email_skip_format: непідтримуваний формат
+email_skip_nested: непідтримуване вкладене вкладення
+email_skip_count: ліміт кількості вкладень
+email_skip_empty: порожнє або некоректне вкладення
+email_skip_file_size: ліміт розміру файлу
+email_skip_total_size: ліміт загального розміру
+email_skip_mismatch: невідповідність формату або некоректне кодування
