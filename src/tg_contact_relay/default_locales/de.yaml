@@ -116,3 +116,6 @@ admin_delivery_partial: ⚠️ Das Album wurde nur teilweise gesendet. Prüfen S
   angekommen sind.
 admin_dialog_blocked: ❌ Dieses Gespräch ist gesperrt. Verwenden Sie vor einer Antwort /unban.
 admin_unsupported_type: ❌ Dieser Nachrichtentyp wird nicht unterstützt. Senden Sie Text oder einen unterstützten Anhang.
+delivery_uncertain: ⚠️ Die Zustellung konnte nicht bestätigt werden. Die Nachricht wurde möglicherweise zugestellt.
+delivery_partial: ⚠️ Das Album wurde nur teilweise gesendet. Prüfen Sie vor dem erneuten Senden, welche Nachrichten angekommen
+  sind.

@@ -113,3 +113,5 @@ admin_delivery_uncertain: ⚠️ 送信を確認できませんでした。メ�
 admin_delivery_partial: ⚠️ アルバムの一部のみ送信されました。再送する前に、受信者に届いたメッセージを確認してください。
 admin_dialog_blocked: ❌ この会話はブロックされています。返信前に /unban を使用してください。
 admin_unsupported_type: ❌ この種類のメッセージには対応していません。テキストまたは対応する添付ファイルを送信してください。
+delivery_uncertain: ⚠️ 送信を確認できませんでした。メッセージは届いている可能性があります。
+delivery_partial: ⚠️ アルバムの一部のみ送信されました。再送する前に、受信者に届いたメッセージを確認してください。

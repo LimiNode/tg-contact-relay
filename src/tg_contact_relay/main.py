@@ -25,6 +25,7 @@ from .locales import Locales
 from .telegram import TelegramClient, TelegramError, TelegramRejectedError, TelegramTransportError
 from .health import RuntimeHealth, sd_notify
 from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramRetryAfter
+from . import __version__
 
 logger = logging.getLogger("contact-relay")
 ALLOWED_SUBJECTS = {"collaboration", "project", "research", "media", "support", "question", "other"}
@@ -289,7 +290,7 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                 if lock.acquired:
                     lock.__exit__(None, None, None)
 
-    app = FastAPI(title="Contact Relay", version="0.1.0-beta.1", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="Contact Relay", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_payload(_request: Request, error: RequestValidationError):

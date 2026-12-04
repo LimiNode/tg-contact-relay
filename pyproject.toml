@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tg-contact-relay"
-version = "0.1.0b1"
+version = "0.1.0"
 description = "Lightweight self-hosted Telegram contact relay with two-way messaging, forum-based inbox, web API, and multi-instance deployment."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -25,6 +25,12 @@ test = ["pytest>=8,<9", "pytest-asyncio>=0.24,<1"]
 [project.scripts]
 tg-contact-relay = "tg_contact_relay.cli:main"
 tg-contact-relay-recover = "tg_contact_relay.recovery:main"
+
+[project.urls]
+Repository = "https://github.com/LimiNode/tg-contact-relay"
+Documentation = "https://github.com/LimiNode/tg-contact-relay/blob/main/README.md"
+Issues = "https://github.com/LimiNode/tg-contact-relay/issues"
+Changelog = "https://github.com/LimiNode/tg-contact-relay/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]

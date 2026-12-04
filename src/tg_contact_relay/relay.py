@@ -25,6 +25,7 @@ from .health import RuntimeHealth
 
 logger = logging.getLogger(__name__)
 SUPPORTED = {"text", "photo", "document", "video", "animation", "voice", "audio", "sticker", "video_note"}
+DEFINITE_REJECTIONS = (TelegramBadRequest, TelegramForbiddenError, TelegramNotFound, TelegramUnauthorizedError, TelegramConflictError, TelegramRetryAfter)
 
 
 class RelayUnavailable(RuntimeError):
@@ -84,17 +85,20 @@ class TelegramRelay:
         kind = getattr(message, "content_type", "text" if message.text else "unknown")
         return kind in SUPPORTED and (kind == "text" or self.settings.attachments)
 
-    async def _call(self, method, **kwargs):
+    async def _call(self, method, *, track_progress=True, **kwargs):
         # Telegram 429 explicitly rejects a request. Only this definite case is
         # retried; transport errors leave delivery uncertain and are never retried.
         for attempt in range(3):
-            self.diagnostics.progress('telegram')
+            if track_progress:
+                self.diagnostics.progress('telegram')
             try:
                 result = await method(**kwargs)
-                self.diagnostics.progress('telegram', success=True)
+                if track_progress:
+                    self.diagnostics.progress('telegram', success=True)
                 return result
             except TelegramRetryAfter as exc:
-                self.diagnostics.progress('telegram', success=False)
+                if track_progress:
+                    self.diagnostics.progress('telegram', success=False)
                 if attempt == 2 or exc.retry_after > 30:
                     raise
                 await asyncio.sleep(exc.retry_after)
@@ -182,7 +186,7 @@ class TelegramRelay:
                         logger.warning("Delivery acknowledgement edit failed (%s)", type(exc).__name__)
                         break
             await asyncio.sleep(max(0, deadline - time.monotonic()))
-            await self._call(self.bot.delete_message, chat_id=message.chat.id, message_id=ack_id)
+            await self._call(self.bot.delete_message, track_progress=False, chat_id=message.chat.id, message_id=ack_id)
         except (TelegramAPIError, OSError, asyncio.TimeoutError) as exc:
             logger.warning("Delivery acknowledgement cleanup failed (%s)", type(exc).__name__)
 
@@ -286,9 +290,16 @@ class TelegramRelay:
                 await self._notice(message, "rate_limited")
                 return
             await self._deliver(message, dialog, admin=False, album=album)
-        except (TelegramAPIError, OSError, asyncio.TimeoutError):
-            logger.warning("User delivery failed (%s)", "Telegram/API")
-            await self._notice(message, "delivery_failed")
+        except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable, sqlite3.Error) as exc:
+            await self._delivery_error(message, exc, admin=False)
+
+    async def _delivery_error(self, message, error, *, admin):
+        if isinstance(error, AlbumDeliveryIncomplete):
+            key = 'delivery_partial' if error.confirmed_count else 'delivery_failed'
+        else:
+            key = 'delivery_failed' if isinstance(error, DEFINITE_REJECTIONS) else 'delivery_uncertain'
+        logger.warning('%s delivery outcome: %s', 'Operator' if admin else 'User', key)
+        await self._notice(message, ('admin_' if admin else '') + key)
 
     async def _ensure_dialog(self, message: Any, *, missing: bool = False) -> Dialog | None:
         user_id = message.from_user.id
@@ -345,14 +356,8 @@ class TelegramRelay:
             return
         try:
             await self._deliver(message, dialog, admin=True, album=album)
-        except (TelegramBadRequest, TelegramForbiddenError, TelegramNotFound, TelegramUnauthorizedError, TelegramConflictError, TelegramRetryAfter):
-            logger.warning("Operator delivery rejected")
-            await self._notice(message, "admin_delivery_failed")
-        except AlbumDeliveryIncomplete as exc:
-            await self._notice(message, 'admin_delivery_partial' if exc.confirmed_count else 'admin_delivery_failed')
-        except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable, sqlite3.Error):
-            logger.warning("Operator delivery outcome uncertain")
-            await self._notice(message, 'admin_delivery_uncertain')
+        except (TelegramAPIError, OSError, asyncio.TimeoutError, RelayUnavailable, sqlite3.Error) as exc:
+            await self._delivery_error(message, exc, admin=True)
 
     async def _deliver(self, message: Any, dialog: Dialog, *, admin: bool, album: list[Any] | None = None):
         target = dialog.user_id if admin else self.admin_chat_id

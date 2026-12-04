@@ -115,3 +115,5 @@ admin_delivery_uncertain: ⚠️ Could not confirm delivery. The message may hav
 admin_delivery_partial: ⚠️ The album was partially sent. Check the recipient’s messages before sending again.
 admin_dialog_blocked: ❌ This dialog is blocked. Use /unban before replying.
 admin_unsupported_type: ❌ This message type is not supported. Send text or a supported attachment.
+delivery_uncertain: ⚠️ Could not confirm delivery. The message may have been delivered.
+delivery_partial: ⚠️ The album was partially sent. Check the recipient’s messages before sending again.

@@ -113,3 +113,5 @@ admin_delivery_uncertain: ⚠️ 无法确认发送结果，消息可能已送�
 admin_delivery_partial: ⚠️ 相册仅部分发送成功。再次发送前，请确认接收方已收到哪些消息。
 admin_dialog_blocked: ❌ 此对话已被封禁。回复前请使用 /unban。
 admin_unsupported_type: ❌ 不支持此消息类型，请发送文字或受支持的附件。
+delivery_uncertain: ⚠️ 无法确认发送结果，消息可能已送达。
+delivery_partial: ⚠️ 相册仅部分发送成功。再次发送前，请确认接收方已收到哪些消息。

@@ -125,7 +125,7 @@ Temporary IMAP failures reconnect without restarting the HTTP app; an
 unexpected email worker exit stops the CLI with a nonzero result. An
 email-only instance opens no HTTP listener and needs no public port.
 
-Before upgrading this beta, stop the instance and back up the SQLite file.
+Before upgrading from the historical beta, stop the instance and back up the SQLite file.
 Route columns and the delivery table are migrated in one transaction, with
 schema version 1 recorded only after success. Existing `delivered` claims
 without an explicit, exact source-chat/message/target-chat proof become

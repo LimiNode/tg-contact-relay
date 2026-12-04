@@ -4,13 +4,13 @@ from __future__ import annotations
 import asyncio
 from contextlib import closing
 from dataclasses import dataclass
-from importlib.metadata import PackageNotFoundError, version
 import os
 from pathlib import Path
 import socket
 import sqlite3
 import time
 import logging
+from . import __version__
 
 
 def sd_notify(message: str) -> bool:
@@ -49,10 +49,7 @@ class RuntimeHealth:
         self.email = Progress(settings.email_enabled, self.started, max(120, settings.email_poll_interval_seconds + 4 * settings.request_timeout_seconds))
         self.database_ok = True
         self.stopping = False
-        try:
-            self.version = version('tg-contact-relay')
-        except PackageNotFoundError:
-            self.version = 'development'
+        self.version = __version__
 
     def progress(self, channel: str, *, success: bool | None = None, poll: bool = False):
         probe = getattr(self, channel)
@@ -79,11 +76,19 @@ class RuntimeHealth:
 
     @property
     def ready(self):
-        return self.live and all(not p.enabled or p.state == 'ok' for p in (self.telegram, self.email))
+        now = time.monotonic()
+        return self.live and all(not p.enabled or (p.state == 'ok' and p.last_poll is not None and now - p.last_poll <= p.timeout) for p in (self.telegram, self.email))
 
     def state(self, channel):
         probe = getattr(self, channel)
-        return 'disabled' if not probe.enabled else 'stale' if probe.stale(time.monotonic()) else probe.state
+        now = time.monotonic()
+        if not probe.enabled:
+            return 'disabled'
+        if probe.stale(now):
+            return 'stale'
+        if probe.state == 'ok':
+            return 'starting' if probe.last_poll is None else 'degraded' if now - probe.last_poll > probe.timeout else 'ok'
+        return probe.state
 
     def _database_check(self):
         try:

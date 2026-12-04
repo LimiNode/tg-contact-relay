@@ -8,6 +8,7 @@ import os
 from collections.abc import Sequence
 
 from .config import ConfigError, Settings
+from . import __version__
 
 
 async def run_telegram(settings: Settings) -> None:
@@ -27,6 +28,7 @@ async def run_workers_without_http(settings: Settings) -> None:
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run one tg-contact-relay instance")
+    parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument("--config", default=os.getenv("TG_CONTACT_RELAY_CONFIG", "config.yaml"), help="Instance YAML file")
     parser.add_argument("--env", "--env-file", dest="env_path", default=os.getenv("TG_CONTACT_RELAY_ENV"), help="Secrets file (default: .env next to config)")
     action = parser.add_mutually_exclusive_group()

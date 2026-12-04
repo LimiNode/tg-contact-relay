@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .process_lock import ProcessLock
 from .storage import ConversationStore
+from . import __version__
 
 
 def _records(store: ConversationStore, state: str | None) -> int:
@@ -27,6 +28,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         description="Inspect and explicitly resolve uncertain tg-contact-relay deliveries"
     )
     parser.add_argument("--database", required=True, help="Path to the instance SQLite database")
+    parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     list_parser = subparsers.add_parser("list", help="List delivery claims")
