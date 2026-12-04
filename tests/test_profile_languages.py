@@ -81,6 +81,14 @@ async def test_text_only_greeting_and_existing_custom_locales(tmp_path):
     await relay.stop()
 
 
+def test_legacy_regional_locale_keeps_matching_bundled_optional_fallback(tmp_path):
+    from tg_contact_relay.locales import MESSAGE_KEYS
+    russian=yaml.safe_load((BUNDLED/'ru.yaml').read_text(encoding='utf-8'))
+    (tmp_path/'ru-RU.yaml').write_text(yaml.safe_dump({key:russian[key] for key in MESSAGE_KEYS}),encoding='utf-8')
+    locales=Locales(tmp_path,('ru-RU',),'ru-RU')
+    assert locales.get('ping','RU-ru')==russian['ping']
+
+
 class ProfileBot:
     def __init__(self):
         self.values = {('name', 'it', ''): 'Untouched extra localization'}

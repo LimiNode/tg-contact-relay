@@ -54,6 +54,8 @@ class Locales:
                 except (ValueError, TypeError) as exc:
                     raise ConfigError(f"Invalid template in {language}.{key}") from exc
             fallback_file = BUNDLED / f"{language}.yaml"
+            if not fallback_file.is_file():
+                fallback_file = BUNDLED / f"{language.split('-')[0]}.yaml"
             fallback = load_yaml(fallback_file if fallback_file.is_file() else BUNDLED / 'en.yaml')
             for key in OPTIONAL_MESSAGE_KEYS:
                 data.setdefault(key, fallback[key])
