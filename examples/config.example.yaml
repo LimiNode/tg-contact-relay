@@ -50,6 +50,8 @@ privacy:
 
 notifications:
   delivery_ack:
+    user_enabled: true
+    admin_enabled: false # opt in for operator-to-user confirmations
     enabled: true
     delete_after_seconds: 0 # 0 preserves the acknowledgement
     countdown: false

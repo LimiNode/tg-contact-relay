@@ -57,19 +57,42 @@ entire VPS or its network from outside.
 
 ## Optional delivery acknowledgements
 
-`notifications.delivery_ack` accepts `enabled` (default true),
+`notifications.delivery_ack` accepts `enabled` (default true, the master switch),
+`user_enabled` (default true) and `admin_enabled` (default false),
 `delete_after_seconds` (default 0, integer 0–86400), `countdown` (default false)
 and `countdown_interval_seconds` (default 2, positive integer). Zero keeps the
 notification in history. Existing configurations and locales keep working;
-`delivered_countdown` is optional and has a RU/EN fallback with `{seconds}`.
+`delivered_countdown` is optional and falls back to the bundled locale with `{seconds}`.
+
+Old configurations keep the previous user-only behavior. Enable both directions
+with `enabled: true`, `user_enabled: true`, `admin_enabled: true`. They share the
+countdown/deletion settings. Confirmation is sent only after every API result
+and required route/delivery record has been saved. A successful album gets one
+confirmation. Replayed updates do not send the reply or its acknowledgement again.
 
 Deletion and countdown edits run as bounded in-memory tasks, with at most
 `rate_limit.queue_limit` active acknowledgement timers. At capacity, only the
 new acknowledgement is skipped; message delivery still completes. Only the
-bot's returned acknowledgement ID in the user's private chat is edited or
-deleted. Telegram throttling may delay cleanup; API failures never downgrade
+bot's returned acknowledgement ID in the user's private chat or originating
+administrative topic is edited or deleted. Telegram throttling may delay cleanup; API failures never downgrade
 the delivered inquiry. Timers are cancelled before the bot session closes.
 They are best effort and are not restored after a process restart.
+
+Operator errors remain in the originating topic and do not enter the deletion
+timer. Local blocked-dialog and unsupported-type checks are explicit. Definite
+API refusals use `admin_delivery_failed`; network/server/unknown outcomes use
+`admin_delivery_uncertain`. A short `copyMessages` result uses
+`admin_delivery_partial` when at least one item was confirmed and the failure
+message when none was copied. No routes are guessed for a partial album.
+Required SQLite-write failures prevent a success acknowledgement and are reported
+as uncertain; already delivered claims are preserved. Notification failures never
+change these outcomes. Errors are shown even when success acknowledgements are off.
+
+The existing conservative SQLite quarantine is unchanged: failed or uncertain
+attempts retain claims and require manual reconciliation. No new state or queue
+is introduced, and no uncertain delivery is retried automatically. Only Telegram's
+definite 429 refusals use the existing bounded backoff retries. Custom locale files
+keep their existing `admin_delivery_failed`; the new keys have bundled fallbacks.
 
 Install the code once under `/opt/tg-contact-relay` and create a Python 3.12
 virtual environment. Store each instance's `.env` and `config.yaml` under

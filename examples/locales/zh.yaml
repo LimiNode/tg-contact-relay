@@ -17,7 +17,7 @@ admin_info: '对话 #{number:04d}
   状态：{status}'
 admin_help: 命令：/info、/ban、/unban、/close。在 /note 后输入文字可添加内部备注。用户对话主题中的其他消息将发送给该用户。
 admin_note_saved: 管理员备注已保留在此主题中，未发送给用户。
-admin_delivery_failed: 回复未能送达。用户可能已屏蔽机器人，请确认后再重试。
+admin_delivery_failed: ❌ 消息发送失败。
 admin_route_missing: 此主题没有明确的用户路由，未发送任何内容。
 admin_reply_missing: 所回复的消息在此对话中没有路由，未发送任何内容。
 topic_name: '{name} · 联系'
@@ -109,3 +109,7 @@ email_skip_empty: 附件为空或无效
 email_skip_file_size: 文件大小限制
 email_skip_total_size: 总大小限制
 email_skip_mismatch: 格式不匹配或编码无效
+admin_delivery_uncertain: ⚠️ 无法确认发送结果，消息可能已送达。
+admin_delivery_partial: ⚠️ 相册仅部分发送成功。再次发送前，请确认接收方已收到哪些消息。
+admin_dialog_blocked: ❌ 此对话已被封禁。回复前请使用 /unban。
+admin_unsupported_type: ❌ 不支持此消息类型，请发送文字或受支持的附件。

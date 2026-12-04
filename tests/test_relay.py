@@ -8,7 +8,7 @@ import pytest
 from aiogram.enums import ChatType
 
 from tg_contact_relay.config import Settings
-from tg_contact_relay.relay import TelegramRelay
+from tg_contact_relay.relay import TelegramRelay, AlbumDeliveryIncomplete
 from tg_contact_relay.storage import ConversationStore
 
 
@@ -154,7 +154,7 @@ def test_partial_album_marks_every_claim_uncertain(tmp_path):
         try:
             await relay._deliver(album[0], dialog, admin=False, album=album)
         except Exception as exc:
-            assert type(exc).__name__ == "RelayUnavailable"
+            assert isinstance(exc, AlbumDeliveryIncomplete)
         await relay.stop()
 
     asyncio.run(run())
