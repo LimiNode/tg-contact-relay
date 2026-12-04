@@ -57,6 +57,15 @@ notifications:
     countdown: false
     countdown_interval_seconds: 2
 
+# Optional syntactic policy for web reply_contact and legacy email fields.
+# Existing installations retain permissive reply_contact handling by default.
+contact:
+  validation:
+    mode: legacy # strict: email or an HTTPS profile on the configured services
+    allow_email: true
+    social_profiles: [telegram, bluesky, vk, x, linkedin]
+    # Optional: facebook, instagram, discord, teams. No account/network probes.
+
 # Relative paths are resolved next to this YAML file, not the shell cwd.
 storage:
   database: data/relay.sqlite3

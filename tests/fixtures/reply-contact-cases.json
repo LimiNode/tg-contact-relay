@@ -1,0 +1,545 @@
+[
+  {
+    "value": "ada@example.org",
+    "valid": true
+  },
+  {
+    "value": " Ada+tag@EXAMPLE.ORG ",
+    "valid": true
+  },
+  {
+    "value": "\u043f\u043e\u0447\u0442\u0430@\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+    "valid": true
+  },
+  {
+    "value": "\u7528\u6237@\u4f8b\u5b50.\u4e2d\u56fd",
+    "valid": true
+  },
+  {
+    "value": "user@xn--e1afmkfd.xn--p1ai",
+    "valid": true
+  },
+  {
+    "value": "https://t.me/liminodelab",
+    "valid": true
+  },
+  {
+    "value": "HTTPS://T.ME/liminodelab/",
+    "valid": true
+  },
+  {
+    "value": "https://telegram.me/valid_user",
+    "valid": true
+  },
+  {
+    "value": "https://bsky.app/profile/liminode.bsky.social",
+    "valid": true
+  },
+  {
+    "value": "https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx",
+    "valid": true
+  },
+  {
+    "value": "https://vk.com/id123",
+    "valid": true
+  },
+  {
+    "value": "https://vk.ru/liminode",
+    "valid": true
+  },
+  {
+    "value": "https://m.vk.com/valid.name",
+    "valid": true
+  },
+  {
+    "value": "https://x.com/liminode?s=20&t=abc",
+    "valid": true
+  },
+  {
+    "value": "https://twitter.com/test_user",
+    "valid": true
+  },
+  {
+    "value": "https://www.linkedin.com/in/test-user/",
+    "valid": true
+  },
+  {
+    "value": "https://linkedin.com/in/\u0418\u0432\u0430\u043d-\u041f\u0435\u0442\u0440\u043e\u0432",
+    "valid": true
+  },
+  {
+    "value": "https://linkedin.com/in/%D0%98%D0%B2%D0%B0%D0%BD",
+    "valid": true
+  },
+  {
+    "value": "https://t.me/valid_user?utm_source=site",
+    "valid": true
+  },
+  {
+    "value": "",
+    "valid": false
+  },
+  {
+    "value": " ",
+    "valid": false
+  },
+  {
+    "value": null,
+    "valid": false
+  },
+  {
+    "value": 123,
+    "valid": false
+  },
+  {
+    "value": "+7 900 000 00 00",
+    "valid": false
+  },
+  {
+    "value": "call me",
+    "valid": false
+  },
+  {
+    "value": "@liminode",
+    "valid": false
+  },
+  {
+    "value": "Telegram: @liminode",
+    "valid": false
+  },
+  {
+    "value": "https://github.com/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://youtube.com/@liminode",
+    "valid": false
+  },
+  {
+    "value": "skype:liminode",
+    "valid": false
+  },
+  {
+    "value": "javascript:alert(1)",
+    "valid": false
+  },
+  {
+    "value": "http://t.me/liminode",
+    "valid": false
+  },
+  {
+    "value": "ftp://t.me/liminode",
+    "valid": false
+  },
+  {
+    "value": "//t.me/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://t.me.evil.test/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://evil.test/t.me/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://t.me@evil.test/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://evil@t.me/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://t.me:443/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://t.me./liminode",
+    "valid": false
+  },
+  {
+    "value": "https://\uff54.me/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://t.me\\@evil.test/liminode",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/liminode#bio",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/share",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/share/url?url=https://evil.test",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/+invite",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/s/channel",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/c/123/456",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/abc",
+    "valid": false
+  },
+  {
+    "value": "https://vk.com/club123",
+    "valid": false
+  },
+  {
+    "value": "https://vk.com/public123",
+    "valid": false
+  },
+  {
+    "value": "https://vk.com/event123",
+    "valid": false
+  },
+  {
+    "value": "https://vk.com/feed",
+    "valid": false
+  },
+  {
+    "value": "https://vk.com/wall123_456",
+    "valid": false
+  },
+  {
+    "value": "https://x.com/home",
+    "valid": false
+  },
+  {
+    "value": "https://x.com/user/status/123",
+    "valid": false
+  },
+  {
+    "value": "https://linkedin.com/company/example",
+    "valid": false
+  },
+  {
+    "value": "https://linkedin.com/in/user/posts",
+    "valid": false
+  },
+  {
+    "value": "https://bsky.app/profile/user.bsky.social/post/123",
+    "valid": false
+  },
+  {
+    "value": "https://bsky.app/profile/not-a-domain",
+    "valid": false
+  },
+  {
+    "value": "https://t.me//valid_user",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/path/../valid_user",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/%2e%2e/valid_user",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid%2fuser",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid%5cuser",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid%00user",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid%0auser",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid%ZZuser",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid%C0%AFuser",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid_user?next=https://evil.test",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid_user?utm_source=a&utm_source=b",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid_user?utm_source=%E0%A4",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid_user?utm_source=%00",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid user",
+    "valid": false
+  },
+  {
+    "value": "\nada@example.org",
+    "valid": false
+  },
+  {
+    "value": "ada@example.org\t",
+    "valid": false
+  },
+  {
+    "value": "ada\u200b@example.org",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid\u202euser",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid\u2028user",
+    "valid": false
+  },
+  {
+    "value": "https://t.me/valid\u0085user",
+    "valid": false
+  },
+  {
+    "value": "a..b@example.org",
+    "valid": false
+  },
+  {
+    "value": ".a@example.org",
+    "valid": false
+  },
+  {
+    "value": "a.@example.org",
+    "valid": false
+  },
+  {
+    "value": "a@localhost",
+    "valid": false
+  },
+  {
+    "value": "a@-example.org",
+    "valid": false
+  },
+  {
+    "value": "a@example-.org",
+    "valid": false
+  },
+  {
+    "value": "a@example.123",
+    "valid": false
+  },
+  {
+    "value": "a@exa_mple.org",
+    "valid": false
+  },
+  {
+    "value": "a@example.org/path",
+    "valid": false
+  },
+  {
+    "value": "a b@example.org",
+    "valid": false
+  },
+  {
+    "value": "a@b@c.org",
+    "valid": false
+  },
+  {
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.org",
+    "valid": false
+  },
+  {
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "valid": false
+  },
+  {
+    "value": "https://facebook.com/profile.php?id=123",
+    "valid": false
+  },
+  {
+    "value": "https://facebook.com/profile.php?id=123",
+    "valid": true,
+    "options": {
+      "socialProfiles": [
+        "facebook"
+      ]
+    }
+  },
+  {
+    "value": "https://instagram.com/valid_user",
+    "valid": false
+  },
+  {
+    "value": "https://instagram.com/valid_user",
+    "valid": true,
+    "options": {
+      "socialProfiles": [
+        "instagram"
+      ]
+    }
+  },
+  {
+    "value": "https://discord.com/users/123456789012345678",
+    "valid": false
+  },
+  {
+    "value": "https://discord.com/users/123456789012345678",
+    "valid": true,
+    "options": {
+      "socialProfiles": [
+        "discord"
+      ]
+    }
+  },
+  {
+    "value": "https://teams.microsoft.com/l/chat/0/0?users=ada%40example.org",
+    "valid": false
+  },
+  {
+    "value": "https://teams.microsoft.com/l/chat/0/0?users=ada%40example.org",
+    "valid": true,
+    "options": {
+      "socialProfiles": [
+        "teams"
+      ]
+    }
+  },
+  {
+    "value": "ada@example.org",
+    "valid": false,
+    "options": {
+      "allowEmail": false
+    }
+  },
+  {
+    "value": "https://t.me/valid_user",
+    "valid": true,
+    "options": {
+      "allowEmail": false
+    }
+  },
+  {
+    "value": "https://t.me/valid_user",
+    "valid": false,
+    "options": {
+      "socialProfiles": []
+    }
+  },
+  {
+    "value": "ada@example.org",
+    "valid": true,
+    "options": {
+      "socialProfiles": []
+    }
+  },
+  {
+    "value": "https://facebook.com/groups",
+    "valid": false,
+    "options": {
+      "socialProfiles": [
+        "facebook"
+      ]
+    }
+  },
+  {
+    "value": "https://facebook.com/profile.php?id=abc",
+    "valid": false,
+    "options": {
+      "socialProfiles": [
+        "facebook"
+      ]
+    }
+  },
+  {
+    "value": "https://facebook.com/name?id=123",
+    "valid": false,
+    "options": {
+      "socialProfiles": [
+        "facebook"
+      ]
+    }
+  },
+  {
+    "value": "https://instagram.com/explore",
+    "valid": false,
+    "options": {
+      "socialProfiles": [
+        "instagram"
+      ]
+    }
+  },
+  {
+    "value": "https://instagram.com/p/abc",
+    "valid": false,
+    "options": {
+      "socialProfiles": [
+        "instagram"
+      ]
+    }
+  },
+  {
+    "value": "https://discord.com/channels/123/456",
+    "valid": false,
+    "options": {
+      "socialProfiles": [
+        "discord"
+      ]
+    }
+  },
+  {
+    "value": "https://teams.microsoft.com/l/chat/0/0?users=a@example.org,b@example.org",
+    "valid": false,
+    "options": {
+      "socialProfiles": [
+        "teams"
+      ]
+    }
+  },
+  {
+    "value": "user@\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df.de",
+    "valid": true
+  },
+  {
+    "value": "user@\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df.de",
+    "valid": true
+  },
+  {
+    "value": "user@\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df.de",
+    "valid": false
+  },
+  {
+    "value": "user@xn--.org",
+    "valid": false
+  },
+  {
+    "value": "a\ud800@example.org",
+    "valid": false
+  },
+  {
+    "value": "a@x\u00bcy.org",
+    "valid": false
+  },
+  {
+    "value": "a@x\u013fy.org",
+    "valid": false
+  }
+]
