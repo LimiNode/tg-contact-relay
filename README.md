@@ -43,6 +43,11 @@ Linux with systemd is the documented production deployment. Python 3.12 and 3.13
 
 Install the tagged source or an attached wheel from [GitHub Releases](https://github.com/LimiNode/tg-contact-relay/releases). There is no claimed PyPI publication.
 
+The dependency correction on this branch is unreleased. Fresh installations of
+the unchanged v0.1.1 archives can resolve an incompatible OpenTelemetry version;
+use a reviewed package/constraints pair as described in [dependency qualification](docs/dependencies.md).
+An existing working deployment does not need to be updated for this investigation.
+
 ```sh
 git clone --branch v0.1.1 --depth 1 https://github.com/LimiNode/tg-contact-relay.git
 cd tg-contact-relay

@@ -41,6 +41,11 @@ flowchart LR
 
 Установите исходники тега или wheel из [GitHub Releases](https://github.com/LimiNode/tg-contact-relay/releases). Публикация в PyPI не заявляется.
 
+Исправление зависимостей в этой ветке ещё не выпущено. Новая установка неизменённых
+архивов v0.1.1 может выбрать несовместимую версию OpenTelemetry; используйте
+проверенную пару пакета и constraints из [инструкции по зависимостям](docs/dependencies.md).
+Обновлять работающий экземпляр для этого исследования не требуется.
+
 ```sh
 git clone --branch v0.1.1 --depth 1 https://github.com/LimiNode/tg-contact-relay.git
 cd tg-contact-relay
