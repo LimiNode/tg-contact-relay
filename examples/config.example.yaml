@@ -5,6 +5,8 @@ bot:
   name: Contact Team
   default_language: en
   languages: [en, ru]
+  # Also bundled: uk, be, zh (simplified), de, es, pt (Brazilian), ja, fr.
+  # Optional public profile texts and explicit --sync-profile: docs/localization.md.
 
 features:
   telegram_relay: true

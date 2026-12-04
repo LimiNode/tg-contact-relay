@@ -36,14 +36,19 @@ def help_text(settings, locales, language, *, admin=False):
     return '\n'.join(lines)
 
 
-async def register_commands(bot, settings, locales, *, setter=None):
+def command_menus(settings, locales):
     # Menus help discover commands; handlers still enforce the allowlist and context.
-    setter = setter or bot.set_my_commands
     for language in ['', *settings.languages]:
         lang = language or settings.default_language
         user = [BotCommand(command=c.name, description=locales.get('command_' + c.name, lang)[:256]) for c in available(settings)]
-        await setter(commands=user, scope=BotCommandScopeDefault(), language_code=language)
-        await setter(commands=user, scope=BotCommandScopeAllPrivateChats(), language_code=language)
+        yield dict(commands=user, scope=BotCommandScopeDefault(), language_code=language)
+        yield dict(commands=user, scope=BotCommandScopeAllPrivateChats(), language_code=language)
         admin = [BotCommand(command=c.name, description=locales.get('command_' + c.name, lang)[:256]) for c in available(settings, True) if c.name != 'start']
         for user_id in settings.telegram_admin_user_ids:
-            await setter(commands=admin, scope=BotCommandScopeChatMember(chat_id=int(settings.telegram_admin_chat_id), user_id=user_id), language_code=language)
+            yield dict(commands=admin, scope=BotCommandScopeChatMember(chat_id=int(settings.telegram_admin_chat_id), user_id=user_id), language_code=language)
+
+
+async def register_commands(bot, settings, locales, *, setter=None):
+    setter = setter or bot.set_my_commands
+    for menu in command_menus(settings, locales):
+        await setter(**menu)

@@ -19,8 +19,9 @@ from pathlib import Path
 
 from .config import Settings
 from .telegram import TelegramClient, TelegramError, TelegramTransportError
-from .email_files import collect_attachments
+from .email_files import collect_attachments, SKIP_REASONS
 from .health import RuntimeHealth
+from .locales import Locales
 
 
 log = logging.getLogger(__name__)
@@ -162,8 +163,10 @@ def _limit(value: str, size: int, suffix: str) -> str:
     return encoded[: (size - len(suffix)) * 2].decode("utf-16-le", errors="ignore") + suffix
 
 
-def _email_message(raw: bytes, *, attachment_limit: int, config: Settings | None = None) -> tuple[str, list[tuple[str, bytes]]]:
+def _email_message(raw: bytes, *, attachment_limit: int, config: Settings | None = None, locales: Locales | None = None) -> tuple[str, list[tuple[str, bytes]]]:
     config = config or Settings()
+    locales = locales or Locales(config.locales_dir, config.languages, config.default_language)
+    text_for = locales.get
     count = 0
     def factory(**kwargs):
         nonlocal count
@@ -172,8 +175,8 @@ def _email_message(raw: bytes, *, attachment_limit: int, config: Settings | None
             raise MimeLimitError('MIME part limit')
         return EmailMessage(**kwargs)
     message = BytesParser(_class=factory, policy=policy.default).parsebytes(raw)
-    sender = _limit(" ".join(_plain(str(message.get("From", ""))).split()), 400, "…") or "(unknown)"
-    subject = _limit(" ".join(_plain(str(message.get("Subject", ""))).split()), 400, "…") or "(no subject)"
+    sender = _limit(" ".join(_plain(str(message.get("From", ""))).split()), 400, "…") or text_for('email_unknown')
+    subject = _limit(" ".join(_plain(str(message.get("Subject", ""))).split()), 400, "…") or text_for('email_no_subject')
     part = message.get_body(preferencelist=("plain", "html"))
     body = _text_content(part) if part is not None else ""
     if part is not None and part.get_content_type() == "text/html":
@@ -186,13 +189,14 @@ def _email_message(raw: bytes, *, attachment_limit: int, config: Settings | None
     if attachment_limit:
         attachments, skipped = collect_attachments(message, limit=attachment_limit,
             total_limit=config.email_max_total_attachment_bytes, count_limit=config.email_max_attachment_count,
-            inline=config.email_forward_inline_images, allowed=config.email_allowed_extensions)
-    text = f"New email\nFrom: {sender}\nSubject: {subject}\n\n{body or '(no text body)'}"
+            inline=config.email_forward_inline_images, allowed=config.email_allowed_extensions,
+            labels={reason: text_for(key) for reason, key in SKIP_REASONS.items()})
+    text = f"{text_for('email_title')}\n{text_for('email_from')}: {sender}\n{text_for('contact_subject')}: {subject}\n\n{body or text_for('email_no_body')}"
     if skipped:
-        notice = '\n\nSkipped attachments (see original mailbox):\n' + '\n'.join(skipped)
+        notice = '\n\n' + text_for('email_skipped') + '\n' + '\n'.join(skipped)
         notice = _limit(notice, 1500, '…')
-        text = _limit(text, _TEXT_LIMIT - len(notice.encode('utf-16-le')) // 2, '\n[Text truncated.]') + notice
-    return _limit(text, _TEXT_LIMIT, "\n\n[Text truncated. See the original in the mailbox.]"), attachments
+        text = _limit(text, _TEXT_LIMIT - len(notice.encode('utf-16-le')) // 2, '\n' + text_for('email_truncated')) + notice
+    return _limit(text, _TEXT_LIMIT, '\n\n' + text_for('email_truncated')), attachments
 
 
 class _EmailState:
@@ -302,6 +306,7 @@ class _EmailState:
 class EmailRelay:
     def __init__(self, settings: Settings, telegram: TelegramClient):
         self.settings = settings
+        self.locales = Locales(settings.locales_dir, settings.languages, settings.default_language)
         self.telegram = telegram
         self.health = "starting"
         self._stop = asyncio.Event()
@@ -412,7 +417,7 @@ class EmailRelay:
                 await asyncio.to_thread(state.finish, validity, uid, "skipped")
             return True
         if len(raw) > config.email_max_message_bytes:
-            text = "New email exceeds the forwarding size limit. See the original in the mailbox."
+            text = self.locales.get('email_size_limit')
             attachments = []
         else:
             try:
@@ -420,12 +425,13 @@ class EmailRelay:
                     _email_message, raw,
                     attachment_limit=config.email_max_attachment_bytes if config.email_forward_attachments else 0,
                     config=config,
+                    locales=self.locales,
                 )
             except MimeLimitError:
-                text = 'New email exceeds the MIME structure limit. See the original in the mailbox.'
+                text = self.locales.get('email_mime_limit')
                 attachments = []
             except (errors.MessageError, ValueError, TypeError, LookupError, AssertionError, RecursionError):
-                text = "New email could not be decoded. See the original in the mailbox."
+                text = self.locales.get('email_decode_error')
                 attachments = []
         if self._stop.is_set() or not await asyncio.to_thread(state.claim, validity, uid):
             return True

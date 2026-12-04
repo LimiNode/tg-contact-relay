@@ -1,48 +1,58 @@
-hello: "Hello! Welcome to {bot_name}. How can we help? Messages you send here are shared with the team through Telegram."
-help: "Send text or an attachment to contact {bot_name}. The team replies here through the bot."
-delivered: "✅ Message sent."
-delivered_countdown: "Deleting in {seconds} sec."
-blocked: "This conversation is currently blocked by the team."
-rate_limited: "Please wait {retry_after} before sending another message."
-delivery_failed: "The message could not be delivered. Please try again later."
-unsupported_type: "This message type is not supported. Please send text or a supported attachment."
-unknown_command: "Unknown command. Use /help for information."
-admin_banned: "Conversation blocked."
-admin_unbanned: "Conversation unblocked."
-admin_closed: "Conversation closed. The next user message can reopen it."
-admin_info: "Conversation #{number:04d}\nUser ID: {user_id}\nStatus: {status}"
-admin_help: "Commands: /info, /ban, /unban, /close. Use /note followed by text for a private operator note. Other messages in a user topic are delivered to that user."
-admin_note_saved: "Operator note kept in this topic. It was not sent to the user."
-admin_delivery_failed: "The reply could not be delivered. The user may have blocked the bot. Check before retrying."
-admin_route_missing: "No unambiguous user route for this topic. Nothing was sent."
-admin_reply_missing: "The replied-to message has no route in this conversation. Nothing was sent."
-topic_name: "{name} · Contact"
-topic_header: "Conversation #{number:04d}\nName: {name}"
-website_header: "New website inquiry"
-system_started: "Contact relay started for {bot_name}."
-contact_title: "New contact message"
-contact_subject: "Subject"
-contact_name: "Name"
-contact_email: "Email"
-contact_message: "Message"
-contact_locale: "Language"
-contact_subject_collaboration: "Collaboration"
-contact_subject_project: "Project or integration"
-contact_subject_research: "Research"
-contact_subject_media: "Media"
-contact_subject_support: "Support"
-contact_subject_question: "Question"
-contact_subject_other: "Other"
+hello: Hello! This is the contact bot for {bot_name}. Send a message or attachment to get in touch.
+help: Send text or an attachment to contact {bot_name}. The team replies here through the bot.
+delivered: ✅ Message sent.
+delivered_countdown: Deleting in {seconds} sec.
+blocked: This conversation is currently blocked by the team.
+rate_limited: Please wait {retry_after} before sending another message.
+delivery_failed: The message could not be delivered. Please try again later.
+unsupported_type: This message type is not supported. Please send text or a supported attachment.
+unknown_command: Unknown command. Use /help for information.
+admin_banned: Conversation blocked.
+admin_unbanned: Conversation unblocked.
+admin_closed: Conversation closed. The next user message can reopen it.
+admin_info: 'Conversation #{number:04d}
+
+  User ID: {user_id}
+
+  Status: {status}'
+admin_help: 'Commands: /info, /ban, /unban, /close. Use /note followed by text for a private operator note. Other messages
+  in a user topic are delivered to that user.'
+admin_note_saved: Operator note kept in this topic. It was not sent to the user.
+admin_delivery_failed: The reply could not be delivered. The user may have blocked the bot. Check before retrying.
+admin_route_missing: No unambiguous user route for this topic. Nothing was sent.
+admin_reply_missing: The replied-to message has no route in this conversation. Nothing was sent.
+topic_name: '{name} · Contact'
+topic_header: 'Conversation #{number:04d}
+
+  Name: {name}'
+website_header: New website inquiry
+system_started: Contact relay started for {bot_name}.
+contact_title: New contact message
+contact_subject: Subject
+contact_name: Name
+contact_email: Email
+contact_reply_contact: Contact information
+contact_consent: Consent to data processing received. Document version {consent_version}.
+contact_message: Message
+contact_locale: Language
+contact_subject_collaboration: Collaboration
+contact_subject_project: Project or integration
+contact_subject_research: Research
+contact_subject_media: Media
+contact_subject_support: Support
+contact_subject_question: Question
+contact_subject_other: Other
 ping: ✅ Bot is running.
 user_help_title: 📖 Available commands
 admin_help_title: 📖 Administration commands
-user_help_footer: Send a message or attachment to contact the lab.
-admin_help_context: Help, ping and health work in System, Website, Email and user topics. Management commands work only in a user dialog topic.
+user_help_footer: Send a message or attachment to get in touch.
+admin_help_context: Help, ping and health work in System, Website, Email and user topics. Management commands work only in
+  a user dialog topic.
 dialog_only: (dialog topic only)
 command_context: This command is unavailable here. Use /help for the allowed contexts.
 command_start: Start a conversation
-command_help: Show help
-command_ping: Check the bot
+command_help: Show available commands
+command_ping: Check if the bot is running
 command_health: Show service health
 command_info: Show dialog information
 command_ban: Block this dialog
@@ -76,4 +86,28 @@ health_degraded: degraded
 health_stale: no progress
 system_degraded: '🟠 Contact Relay: prolonged channel or local component failure'
 system_recovered: '🟢 Contact Relay: service readiness restored'
-user_help_text_only: Send a text message to contact the lab.
+user_help_text_only: Send a text message to get in touch.
+hello_text_only: Hello! This is the contact bot for {bot_name}. Send a message to get in touch.
+unsupported_type_text_only: This message type is not supported. Please send text.
+retry_moment: a moment
+retry_seconds: '{seconds} sec.'
+retry_minutes: '{minutes} min.'
+retry_hours: '{hours} h'
+email_title: New email
+email_from: From
+email_unknown: (unknown)
+email_no_subject: (no subject)
+email_no_body: (no text body)
+email_skipped: 'Skipped attachments (see original mailbox):'
+email_truncated: '[Text truncated. See the original in the mailbox.]'
+email_size_limit: New email exceeds the forwarding size limit. See the original in the mailbox.
+email_mime_limit: New email exceeds the MIME structure limit. See the original in the mailbox.
+email_decode_error: New email could not be decoded. See the original in the mailbox.
+email_skip_inline: inline forwarding disabled
+email_skip_format: unsupported format
+email_skip_nested: unsupported nested attachment
+email_skip_count: attachment count limit
+email_skip_empty: empty or invalid attachment
+email_skip_file_size: file size limit
+email_skip_total_size: total size limit
+email_skip_mismatch: format mismatch or invalid encoding

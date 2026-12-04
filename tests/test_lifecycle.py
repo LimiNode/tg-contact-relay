@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 import sys
 import time
@@ -205,6 +206,7 @@ def test_cli_polling_failure_exits_nonzero_and_can_restart(tmp_path, mode, chann
     result = subprocess.run(
         [sys.executable, "-c", CLI_FAULT_INJECTION, str(database), str(marker), mode, channel],
         cwd=Path(__file__).parents[1], capture_output=True, text=True, timeout=20,
+        env={**os.environ, 'PYTHONPATH': str(Path(__file__).parents[1] / 'src')},
     )
     assert result.returncode != 0, result.stdout + result.stderr
     expected_error = {
@@ -222,6 +224,7 @@ def test_cli_polling_failure_exits_nonzero_and_can_restart(tmp_path, mode, chann
     restart = subprocess.run(
         [sys.executable, "-c", CLI_FAULT_INJECTION, str(database), str(restart_marker), "shutdown", "http"],
         cwd=Path(__file__).parents[1], capture_output=True, text=True, timeout=20,
+        env={**os.environ, 'PYTHONPATH': str(Path(__file__).parents[1] / 'src')},
     )
     assert restart.returncode == 0, restart.stdout + restart.stderr
     assert restart_marker.read_text(encoding="utf-8") == "transport-closed\nlock-released\n"

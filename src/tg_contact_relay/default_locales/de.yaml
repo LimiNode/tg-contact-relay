@@ -1,0 +1,114 @@
+hello: Hallo! Dies ist der Kontaktbot von {bot_name}. Senden Sie eine Nachricht oder einen Anhang, um Kontakt aufzunehmen.
+hello_text_only: Hallo! Dies ist der Kontaktbot von {bot_name}. Senden Sie eine Nachricht, um Kontakt aufzunehmen.
+help: Senden Sie Text oder einen Anhang, um {bot_name} zu kontaktieren. Die Antwort kommt hier über den Bot.
+blocked: Dieses Gespräch ist derzeit vom Betreiber gesperrt.
+rate_limited: Bitte warten Sie {retry_after}, bevor Sie eine weitere Nachricht senden.
+delivery_failed: Die Nachricht konnte nicht zugestellt werden. Bitte versuchen Sie es später erneut.
+unsupported_type: Dieser Nachrichtentyp wird nicht unterstützt. Bitte senden Sie Text oder einen unterstützten Anhang.
+unsupported_type_text_only: Dieser Nachrichtentyp wird nicht unterstützt. Bitte senden Sie Text.
+unknown_command: Unbekannter Befehl. Hilfe finden Sie unter /help.
+admin_banned: Gespräch gesperrt.
+admin_unbanned: Gespräch entsperrt.
+admin_closed: Gespräch geschlossen. Die nächste Nachricht des Nutzers kann es erneut öffnen.
+admin_info: 'Gespräch #{number:04d}
+
+  Nutzer-ID: {user_id}
+
+  Status: {status}'
+admin_help: 'Befehle: /info, /ban, /unban, /close. Verwenden Sie /note mit Text für eine interne Notiz. Andere Nachrichten
+  im Gesprächsthema werden an den Nutzer gesendet.'
+admin_note_saved: Die interne Notiz bleibt in diesem Thema und wurde nicht an den Nutzer gesendet.
+admin_delivery_failed: Die Antwort konnte nicht zugestellt werden. Der Nutzer könnte den Bot blockiert haben. Vor einem erneuten
+  Versuch bitte prüfen.
+admin_route_missing: Für dieses Thema gibt es keine eindeutige Nutzerzuordnung. Es wurde nichts gesendet.
+admin_reply_missing: Die beantwortete Nachricht hat in diesem Gespräch keine Zuordnung. Es wurde nichts gesendet.
+topic_name: '{name} · Kontakt'
+topic_header: 'Gespräch #{number:04d}
+
+  Name: {name}'
+website_header: Neue Anfrage von der Website
+system_started: Contact Relay für {bot_name} gestartet.
+contact_title: Neue Kontaktanfrage
+contact_subject: Betreff
+contact_name: Name
+contact_email: E-Mail
+contact_reply_contact: Kontakt für die Antwort
+contact_consent: Einwilligung zur Datenverarbeitung erhalten. Dokumentversion {consent_version}.
+contact_message: Nachricht
+contact_locale: Sprache
+contact_subject_collaboration: Zusammenarbeit
+contact_subject_project: Projekt oder Integration
+contact_subject_research: Forschung
+contact_subject_media: Medien
+contact_subject_support: Unterstützung
+contact_subject_question: Frage
+contact_subject_other: Sonstiges
+admin_help_title: 📖 Verwaltungsbefehle
+user_help_footer: Senden Sie eine Nachricht oder einen Anhang, um Kontakt aufzunehmen.
+user_help_text_only: Senden Sie eine Textnachricht, um Kontakt aufzunehmen.
+admin_help_context: Hilfe, ping und health sind in System, Website, Email und Nutzerthemen verfügbar. Verwaltungsbefehle gelten
+  nur im Gesprächsthema eines Nutzers.
+dialog_only: (nur im Gesprächsthema)
+command_context: Dieser Befehl ist hier nicht verfügbar. Erlaubte Kontexte stehen unter /help.
+command_health: Dienststatus anzeigen
+command_info: Gesprächsinformationen anzeigen
+command_ban: Gespräch sperren
+command_unban: Gespräch entsperren
+command_close: Gespräch schließen
+command_note: Interne Notiz hinterlassen
+health_report: 'Contact Relay — {state}
+
+  Laufzeit: {uptime}
+
+  Telegram-Abfragen: {polling}
+
+  Letzte erfolgreiche Telegram-Abfrage: {telegram_age}
+
+  HTTP API: {http}
+
+  SQLite: {database}
+
+  IMAP: {email}
+
+  Letzte erfolgreiche IMAP-Abfrage: {email_age}
+
+  Version: {version}'
+health_uptime: '{days} T {hours} Std. {minutes} Min. {seconds} Sek.'
+health_age: vor {seconds} Sek.
+health_never: noch nicht
+health_ok: OK
+health_disabled: deaktiviert
+health_starting: wird gestartet
+health_degraded: gestört
+health_stale: kein Fortschritt
+system_degraded: '🟠 Contact Relay: anhaltende Störung eines Kanals oder einer lokalen Komponente'
+system_recovered: '🟢 Contact Relay: Dienst wieder betriebsbereit'
+retry_moment: einen Moment
+retry_seconds: '{seconds} Sek.'
+retry_minutes: '{minutes} Min.'
+retry_hours: '{hours} Std.'
+delivered: ✅ Nachricht gesendet.
+delivered_countdown: Wird in {seconds} Sek. gelöscht.
+ping: ✅ Der Bot ist aktiv.
+user_help_title: 📖 Verfügbare Befehle
+command_start: Unterhaltung starten
+command_help: Verfügbare Befehle anzeigen
+command_ping: Bot-Funktion prüfen
+email_title: Neue E-Mail
+email_from: Von
+email_unknown: (unbekannt)
+email_no_subject: (kein Betreff)
+email_no_body: (kein Nachrichtentext)
+email_skipped: 'Übersprungene Anhänge (siehe Original im Postfach):'
+email_truncated: '[Text gekürzt. Siehe Original im Postfach.]'
+email_size_limit: Die neue E-Mail überschreitet das Größenlimit für die Weiterleitung. Siehe Original im Postfach.
+email_mime_limit: Die neue E-Mail überschreitet das MIME-Strukturlimit. Siehe Original im Postfach.
+email_decode_error: Die neue E-Mail konnte nicht dekodiert werden. Siehe Original im Postfach.
+email_skip_inline: Weiterleitung eingebetteter Bilder deaktiviert
+email_skip_format: nicht unterstütztes Format
+email_skip_nested: nicht unterstützter verschachtelter Anhang
+email_skip_count: Höchstzahl der Anhänge erreicht
+email_skip_empty: leerer oder ungültiger Anhang
+email_skip_file_size: Dateigrößenlimit
+email_skip_total_size: Gesamtgrößenlimit
+email_skip_mismatch: Formatabweichung oder ungültige Kodierung

@@ -4,7 +4,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlsplit
@@ -49,7 +49,7 @@ def load_yaml(path: Path) -> dict[str, Any]:
 
 _SCHEMA = {
     "instance": {"name"},
-    "bot": {"name", "default_language", "languages"},
+    "bot": {"name", "default_language", "languages", "profile"},
     "features": {"telegram_relay", "web_contact_api", "forum_topics", "attachments", "captcha", "email_relay"},
     "rate_limit": {"messages", "window_seconds", "daily_messages", "daily_window_seconds", "max_topic_creations", "topic_creation_window_seconds", "queue_limit"},
     "web_rate_limit": {"messages", "window_seconds", "global_per_day", "incoming_requests", "incoming_window_seconds"},
@@ -129,6 +129,7 @@ class Settings:
     bot_name: str = "Contact Team"
     default_language: str = "en"
     languages: tuple[str, ...] = ("en", "ru")
+    profile: dict[str, dict[str, str]] = field(default_factory=dict)
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     telegram_admin_chat_id: str = ""
@@ -242,6 +243,21 @@ class Settings:
         default = _string(bot.get("default_language", "en"), "bot.default_language")
         if default not in languages:
             raise ConfigError("bot.default_language must be included in bot.languages")
+        profile = bot.get('profile', {})
+        if not isinstance(profile, dict):
+            raise ConfigError('bot.profile must be a language mapping')
+        for language, texts in profile.items():
+            if language not in languages or not re.fullmatch(r'[a-z]{2}', language):
+                raise ConfigError('bot.profile languages must be configured two-letter codes')
+            limits = {'name': 64, 'short_description': 120, 'description': 512}
+            if not isinstance(texts, dict) or set(texts) != set(limits):
+                raise ConfigError('Each bot.profile language requires name, short_description and description')
+            for key, limit in limits.items():
+                value = texts[key]
+                if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                    raise ConfigError(f'bot.profile.{language}.{key} must contain 1..{limit} characters')
+        if profile and default not in profile:
+            raise ConfigError('bot.profile must include the default language')
         features = {key: _boolean(f.get(key, key != "email_relay"), "features." + key) for key in _SCHEMA["features"]}
         email_enabled = features["email_relay"]
         if not features["telegram_relay"] and not features["web_contact_api"] and not email_enabled:
@@ -301,7 +317,7 @@ class Settings:
         if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ConfigError("logging.level is invalid")
         settings = cls(
-            instance_name=name, bot_name=_string(bot.get("name", "Contact Team"), "bot.name"), languages=languages, default_language=default,
+            instance_name=name, bot_name=_string(bot.get("name", "Contact Team"), "bot.name"), languages=languages, default_language=default, profile=profile,
             telegram_bot_token=env.get("TELEGRAM_BOT_TOKEN", "").strip(), telegram_admin_chat_id=str(admin_chat) if admin_chat else "", telegram_admin_user_ids=admin_ids,
             telegram_website_topic_id=website, telegram_system_topic_id=system, telegram_polling_enabled=features["telegram_relay"],
             telegram_user_rate_limit=_positive(rate.get("messages", 10), "rate_limit.messages"),

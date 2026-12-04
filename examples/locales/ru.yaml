@@ -1,47 +1,57 @@
-hello: "Привет! Это {bot_name}. Чем можем помочь? Сообщения передаются команде через Telegram."
-help: "Напишите сообщение или отправьте вложение, чтобы связаться с {bot_name}. Команда ответит здесь через бота."
-delivered: "✅ Сообщение отправлено."
-delivered_countdown: "Удаление через {seconds} сек."
-blocked: "Этот диалог сейчас заблокирован командой."
-rate_limited: "Подождите {retry_after} перед отправкой следующего сообщения."
-delivery_failed: "Не удалось доставить сообщение. Попробуйте позже."
-unsupported_type: "Этот тип сообщения не поддерживается. Отправьте текст или поддерживаемое вложение."
-unknown_command: "Неизвестная команда. Используйте /help для справки."
-admin_banned: "Диалог заблокирован."
-admin_unbanned: "Диалог разблокирован."
-admin_closed: "Диалог закрыт. Следующее сообщение пользователя может открыть его снова."
-admin_info: "Диалог #{number:04d}\nID пользователя: {user_id}\nСтатус: {status}"
-admin_help: "Команды: /info, /ban, /unban, /close. Используйте /note и текст для служебной заметки. Остальные сообщения в теме пользователя доставляются ему."
-admin_note_saved: "Служебная заметка оставлена в теме и не отправлена пользователю."
-admin_delivery_failed: "Не удалось доставить ответ. Возможно, пользователь заблокировал бота. Проверьте перед повторной отправкой."
-admin_route_missing: "Не найден однозначный маршрут пользователя для этой темы. Ничего не отправлено."
-admin_reply_missing: "У сообщения, на которое вы ответили, нет маршрута в этом диалоге. Ничего не отправлено."
-topic_name: "{name} · Контакт"
-topic_header: "Диалог #{number:04d}\nИмя: {name}"
-website_header: "Новое обращение с сайта"
-system_started: "Contact relay запущен для {bot_name}."
-contact_title: "Новое обращение"
-contact_subject: "Тема"
-contact_name: "Имя"
-contact_email: "Email"
-contact_message: "Сообщение"
-contact_locale: "Язык"
-contact_subject_collaboration: "Сотрудничество"
-contact_subject_project: "Проект или интеграция"
-contact_subject_research: "Исследование"
-contact_subject_media: "Медиа"
-contact_subject_support: "Поддержка"
-contact_subject_question: "Вопрос"
-contact_subject_other: "Другое"
+hello: Привет! Это контактный бот {bot_name}. Отправьте сообщение или вложение для связи.
+help: Напишите сообщение или отправьте вложение, чтобы связаться с {bot_name}. Команда ответит здесь через бота.
+delivered: ✅ Сообщение отправлено.
+delivered_countdown: Удаление через {seconds} сек.
+blocked: Этот диалог сейчас заблокирован командой.
+rate_limited: Подождите {retry_after} перед отправкой следующего сообщения.
+delivery_failed: Не удалось доставить сообщение. Попробуйте позже.
+unsupported_type: Этот тип сообщения не поддерживается. Отправьте текст или поддерживаемое вложение.
+unknown_command: Неизвестная команда. Используйте /help для справки.
+admin_banned: Диалог заблокирован.
+admin_unbanned: Диалог разблокирован.
+admin_closed: Диалог закрыт. Следующее сообщение пользователя может открыть его снова.
+admin_info: 'Диалог #{number:04d}
+
+  ID пользователя: {user_id}
+
+  Статус: {status}'
+admin_help: 'Команды: /info, /ban, /unban, /close. Используйте /note и текст для служебной заметки. Остальные сообщения в
+  теме пользователя доставляются ему.'
+admin_note_saved: Служебная заметка оставлена в теме и не отправлена пользователю.
+admin_delivery_failed: Не удалось доставить ответ. Возможно, пользователь заблокировал бота. Проверьте перед повторной отправкой.
+admin_route_missing: Не найден однозначный маршрут пользователя для этой темы. Ничего не отправлено.
+admin_reply_missing: У сообщения, на которое вы ответили, нет маршрута в этом диалоге. Ничего не отправлено.
+topic_name: '{name} · Контакт'
+topic_header: 'Диалог #{number:04d}
+
+  Имя: {name}'
+website_header: Новое обращение с сайта
+system_started: Contact relay запущен для {bot_name}.
+contact_title: Новое обращение
+contact_subject: Тема
+contact_name: Имя
+contact_email: Email
+contact_reply_contact: Контакт для ответа
+contact_consent: Согласие на обработку данных получено. Версия документа {consent_version}.
+contact_message: Сообщение
+contact_locale: Язык
+contact_subject_collaboration: Сотрудничество
+contact_subject_project: Проект или интеграция
+contact_subject_research: Исследование
+contact_subject_media: Медиа
+contact_subject_support: Поддержка
+contact_subject_question: Вопрос
+contact_subject_other: Другое
 ping: ✅ Бот работает.
 user_help_title: 📖 Доступные команды
 admin_help_title: 📖 Команды управления
-user_help_footer: Отправьте сообщение или вложение, чтобы связаться с лабораторией.
-admin_help_context: Справка, ping и health доступны в System, Website, Email и пользовательских темах. Управление — только в теме пользовательского диалога.
+user_help_footer: Отправьте сообщение или вложение для связи.
+admin_help_context: Справка, ping и health доступны в System, Website, Email и пользовательских темах. Управление — только
+  в теме пользовательского диалога.
 dialog_only: (только в теме диалога)
 command_context: Эта команда здесь недоступна. Допустимые контексты перечислены в /help.
 command_start: Начать общение
-command_help: Показать справку
+command_help: Список доступных команд
 command_ping: Проверить работу бота
 command_health: Диагностика службы
 command_info: Сведения о диалоге
@@ -76,4 +86,28 @@ health_degraded: сбой
 health_stale: нет прогресса
 system_degraded: '🟠 Contact Relay: длительный сбой канала или локального компонента'
 system_recovered: '🟢 Contact Relay: готовность службы восстановлена'
-user_help_text_only: Отправьте текстовое сообщение, чтобы связаться с лабораторией.
+user_help_text_only: Отправьте текстовое сообщение для связи.
+hello_text_only: Здравствуйте! Это контактный бот {bot_name}. Отправьте сообщение для связи.
+unsupported_type_text_only: Этот тип сообщения не поддерживается. Отправьте текст.
+retry_moment: немного
+retry_seconds: '{seconds} сек.'
+retry_minutes: '{minutes} мин.'
+retry_hours: '{hours} ч.'
+email_title: Новое письмо
+email_from: Отправитель
+email_unknown: (неизвестен)
+email_no_subject: (без темы)
+email_no_body: (нет текста)
+email_skipped: 'Пропущенные вложения (см. оригинал в почте):'
+email_truncated: '[Текст сокращён. Оригинал доступен в почтовом ящике.]'
+email_size_limit: Новое письмо превышает лимит размера пересылки. Оригинал доступен в почтовом ящике.
+email_mime_limit: Новое письмо превышает лимит структуры MIME. Оригинал доступен в почтовом ящике.
+email_decode_error: Не удалось декодировать новое письмо. Оригинал доступен в почтовом ящике.
+email_skip_inline: пересылка встроенных изображений отключена
+email_skip_format: неподдерживаемый формат
+email_skip_nested: неподдерживаемое вложенное вложение
+email_skip_count: лимит количества вложений
+email_skip_empty: пустое или некорректное вложение
+email_skip_file_size: лимит размера файла
+email_skip_total_size: лимит общего размера
+email_skip_mismatch: несоответствие формата или некорректная кодировка

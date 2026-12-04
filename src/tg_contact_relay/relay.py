@@ -6,7 +6,6 @@ import logging
 import math
 import time
 from collections import defaultdict, OrderedDict, deque
-from functools import partial
 from contextlib import suppress, nullcontext
 from typing import Any
 
@@ -17,10 +16,10 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramCon
 from aiogram.types import ReplyParameters
 
 from .config import Settings
-from .locales import Locales
+from .locales import Locales, normalize_language
 from .process_lock import ProcessLock
 from .storage import ConversationStore, Dialog
-from .commands import BY_NAME, help_text, register_commands
+from .commands import BY_NAME, help_text
 from .health import RuntimeHealth
 
 logger = logging.getLogger(__name__)
@@ -61,7 +60,7 @@ class TelegramRelay:
 
     def _language(self, message: Any) -> str:
         language = getattr(getattr(message, "from_user", None), "language_code", "") or ""
-        return language[:2] if language[:2] in self.settings.languages else self.settings.default_language
+        return normalize_language(language, self.settings.languages, self.settings.default_language)
 
     def _text(self, key: str, message: Any = None, **values) -> str:
         return self.locales.get(key, self._language(message) if message else None, bot_name=self.settings.bot_name, **values)
@@ -114,19 +113,21 @@ class TelegramRelay:
         return True
 
     async def _notice(self, message: Any, key: str, **values):
+        if not self.settings.attachments:
+            key = {'hello': 'hello_text_only', 'unsupported_type': 'unsupported_type_text_only'}.get(key, key)
         if key == "rate_limited" and "retry_after" not in values:
-            values["retry_after"] = "a moment" if self._language(message) == "en" else "немного"
+            values["retry_after"] = self._text('retry_moment', message)
         with suppress(TelegramAPIError):
             await message.answer(self._text(key, message, **values))
 
     def _retry_text(self, message: Any, seconds: int) -> str:
         if seconds < 60:
-            return f"{seconds} sec." if self._language(message) == "en" else f"{seconds} сек."
+            return self._text('retry_seconds', message, seconds=seconds)
         if seconds < 3600:
             value = math.ceil(seconds / 60)
-            return f"{value} min." if self._language(message) == "en" else f"{value} мин."
+            return self._text('retry_minutes', message, minutes=value)
         value = math.ceil(seconds / 3600)
-        return f"{value} h" if self._language(message) == "en" else f"{value} ч."
+        return self._text('retry_hours', message, hours=value)
 
     def _ack_text(self, message: Any, seconds: int) -> str:
         text = self._text("delivered", message)
@@ -429,11 +430,6 @@ class TelegramRelay:
                     except (TelegramNetworkError, TelegramServerError, OSError, asyncio.TimeoutError, TelegramRetryAfter) as exc:
                         self.diagnostics.progress('telegram', success=False)
                         await self.diagnostics.pause('telegram', exc.retry_after if isinstance(exc, TelegramRetryAfter) else 5)
-            if hasattr(self.bot, 'set_my_commands'):
-                try:
-                    await register_commands(self.bot, self.settings, self.locales, setter=partial(self._call, self.bot.set_my_commands))
-                except (TelegramAPIError, OSError, asyncio.TimeoutError):
-                    logger.warning('Command menu registration failed')
             offset = 0
             while not self._stopped.is_set():
                 try:
