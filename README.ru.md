@@ -143,6 +143,8 @@ python -m pytest -q
 
 Contact Relay развивается в рамках LimiNode Lab.
 
+[Сайт лаборатории](https://liminode.github.io/ru/) · [Страница проекта](https://liminode.github.io/ru/projects/tg-contact-relay/) · [Пример использования](https://liminode.github.io/ru/contact/)
+
 Если проект оказался вам полезен и вы хотите поддержать его развитие, посетите страницу:
 
 [Поддержать LimiNode Lab](https://liminode.github.io/ru/support/)
