@@ -35,3 +35,47 @@ contact_subject_media: "Медиа"
 contact_subject_support: "Поддержка"
 contact_subject_question: "Вопрос"
 contact_subject_other: "Другое"
+ping: ✅ Бот работает.
+user_help_title: 📖 Доступные команды
+admin_help_title: 📖 Команды управления
+user_help_footer: Отправьте сообщение или вложение, чтобы связаться с лабораторией.
+admin_help_context: Справка, ping и health доступны в System, Website, Email и пользовательских темах. Управление — только в теме пользовательского диалога.
+dialog_only: (только в теме диалога)
+command_context: Эта команда здесь недоступна. Допустимые контексты перечислены в /help.
+command_start: Начать общение
+command_help: Показать справку
+command_ping: Проверить работу бота
+command_health: Диагностика службы
+command_info: Сведения о диалоге
+command_ban: Заблокировать диалог
+command_unban: Разблокировать диалог
+command_close: Закрыть диалог
+command_note: Внутренняя заметка
+health_report: 'Contact Relay — {state}
+
+  Время работы: {uptime}
+
+  Telegram polling: {polling}
+
+  Последний успешный опрос Telegram: {telegram_age}
+
+  HTTP API: {http}
+
+  SQLite: {database}
+
+  IMAP: {email}
+
+  Последний успешный опрос IMAP: {email_age}
+
+  Версия: {version}'
+health_uptime: '{days} д. {hours} ч. {minutes} мин. {seconds} сек.'
+health_age: '{seconds} сек. назад'
+health_never: ещё не было
+health_ok: OK
+health_disabled: отключён
+health_starting: запускается
+health_degraded: сбой
+health_stale: нет прогресса
+system_degraded: '🟠 Contact Relay: длительный сбой канала или локального компонента'
+system_recovered: '🟢 Contact Relay: готовность службы восстановлена'
+user_help_text_only: Отправьте текстовое сообщение, чтобы связаться с лабораторией.

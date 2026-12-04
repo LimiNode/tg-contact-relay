@@ -1,11 +1,17 @@
 # HTTP API
 
 `GET /healthz` returns `{"status":"ok"}` without configuration details.
+Readiness also checks worker progress age and SQLite. A `stale` component means
+its expected progress budget was exceeded. Local `GET /livez` distinguishes a
+stalled/local failure from a retrying remote dependency: retries can be live
+while not ready. Keep `/livez` on loopback; the public Nginx route allowlist
+should expose only the existing minimal `/healthz` response.
 When Telegram polling is enabled but has stopped or crashed, it returns HTTP
 `503` with `{"status":"degraded", "polling": ...}` during shutdown. The
 supported CLI also stops Uvicorn gracefully and exits nonzero; this process
 exit, rather than the health-check response, triggers systemd's
-`Restart=on-failure`. An initial Telegram validation failure aborts startup.
+`Restart=on-failure`. Invalid initial Telegram configuration aborts startup;
+temporary network/server failures retry while reporting degraded readiness.
 
 When inbound email is enabled, health also includes `"email":"ok"` after
 the first successful mailbox check. Before that check, while reconnecting,

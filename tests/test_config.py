@@ -56,6 +56,17 @@ def test_bad_yaml_values_rejected(instance, section, key, value):
         Settings.from_files(instance / "config.yaml", environ={})
 
 
+@pytest.mark.parametrize('key,value', [
+    ('allowed_extensions', ['exe']), ('allowed_extensions', ['PNG']), ('allowed_extensions', []),
+    ('max_mime_parts', 0), ('max_attachment_count', True), ('max_total_attachment_bytes', -1),
+    ('images_as_documents', 'yes'), ('forward_inline_images', 1),
+])
+def test_attachment_configuration_rejects_unsafe_or_unbounded_values(instance, key, value):
+    update_config(instance, 'email', key, value)
+    with pytest.raises(ConfigError):
+        Settings.from_files(instance / 'config.yaml', environ={})
+
+
 @pytest.mark.parametrize("value", [
     False, {"unknown": True}, {"enabled": "true"}, {"delete_after_seconds": True},
     {"delete_after_seconds": -1}, {"delete_after_seconds": 86401}, {"delete_after_seconds": 1.5},

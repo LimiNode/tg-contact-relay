@@ -2,6 +2,8 @@
 Description=tg-contact-relay instance %i
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -12,6 +14,8 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/tg-contact-relay/.venv/bin/tg-contact-relay --config /etc/tg-contact-relay/%i/config.yaml --env /etc/tg-contact-relay/%i/.env
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=30
+LimitCORE=0
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

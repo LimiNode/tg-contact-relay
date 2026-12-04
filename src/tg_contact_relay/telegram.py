@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import re
+import json
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -105,22 +106,31 @@ class TelegramClient:
                 raise
             confirmed = True
 
-    async def send_text(self, text: str, *, topic_id: int | None, parse_mode: str | None = None) -> None:
+    async def send_text(self, text: str, *, topic_id: int | None, parse_mode: str | None = None) -> int | None:
         payload: dict[str, Any] = {"chat_id": self.chat_id, "text": text, "disable_web_page_preview": True}
         if parse_mode:
             payload["parse_mode"] = parse_mode
         if topic_id is not None:
             payload["message_thread_id"] = topic_id
-        await self._post("sendMessage", json=payload)
+        result = await self._post("sendMessage", json=payload)
+        message_id = result.get('message_id') if isinstance(result, dict) else None
+        return message_id if type(message_id) is int and message_id > 0 else None
 
-    async def send_document(self, filename: str, content: bytes, *, topic_id: int) -> None:
+    async def send_document(self, filename: str, content: bytes, *, topic_id: int, reply_to_message_id: int | None = None) -> None:
+        await self._send_file('sendDocument', 'document', filename, content, topic_id, reply_to_message_id)
+
+    async def send_photo(self, filename: str, content: bytes, *, topic_id: int, reply_to_message_id: int) -> None:
+        await self._send_file('sendPhoto', 'photo', filename, content, topic_id, reply_to_message_id)
+
+    async def _send_file(self, method, field, filename, content, topic_id, reply_to_message_id):
+        data = {"chat_id": self.chat_id, "message_thread_id": str(topic_id)}
+        if reply_to_message_id is not None:
+            data['reply_parameters'] = json.dumps({'message_id': reply_to_message_id, 'allow_sending_without_reply': False})
         await self._post(
-            "sendDocument",
-            data={"chat_id": self.chat_id, "message_thread_id": str(topic_id)},
-            files={"document": (filename, content, "application/octet-stream")},
+            method, data=data, files={field: (filename, content, "application/octet-stream")},
         )
 
-    async def _post(self, method: str, **kwargs: Any) -> None:
+    async def _post(self, method: str, **kwargs: Any) -> Any:
         if not self.bot_token or not self.chat_id:
             raise TelegramError("telegram is not configured")
         url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
@@ -139,3 +149,4 @@ class TelegramClient:
             raise TelegramRejectedError("telegram rejected the message")
         if response.status_code >= 300 or not isinstance(result, dict) or result.get("ok") is not True:
             raise TelegramTransportError("telegram returned an inconclusive response")
+        return result.get('result')

@@ -34,6 +34,7 @@ class StableRelay:
     instances = []
 
     def __init__(self, settings):
+        ConversationStore(settings.database_path)
         self.stopped = False
         self.event = asyncio.Event()
         self.__class__.instances.append(self)
@@ -209,10 +210,10 @@ def test_cli_polling_failure_exits_nonzero_and_can_restart(tmp_path, mode, chann
     expected_error = {
         "startup": "injected startup failure",
         "stopped": "Telegram polling stopped unexpectedly",
-        "crash": "Telegram polling failed (RuntimeError)" if channel == "http" else "injected polling crash",
+        "crash": "Telegram polling failed (RuntimeError)",
     }[mode]
     assert expected_error in result.stderr
-    if mode == "crash" and channel == "http":
+    if mode == "crash":
         assert "injected polling crash" not in result.stderr
     assert marker.read_text(encoding="utf-8") == "transport-closed\nlock-released\n"
     assert store.delivery_records(state="uncertain") == [(9, 10, -1001, "uncertain")]

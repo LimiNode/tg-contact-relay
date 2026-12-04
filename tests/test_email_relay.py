@@ -86,8 +86,10 @@ class Telegram:
         self.texts.append((text, topic_id))
         if self.text_error:
             raise self.text_error
+        return 501
 
-    async def send_document(self, filename, content, *, topic_id):
+    async def send_document(self, filename, content, *, topic_id, reply_to_message_id=None):
+        assert reply_to_message_id == 501
         self.documents.append((filename, content, topic_id))
         if self.document_error:
             raise self.document_error
@@ -239,7 +241,7 @@ def test_html_unicode_and_attachment_bounds():
     assert "Синтетический автор" in text
     assert "Письмо & текст" in text and "😀" in text
     assert "hidden" not in text and "https://" not in text
-    assert attachments == [("данные.txt", "Пример".encode())]
+    assert attachments == [("данные.txt", "Пример\r\n".encode())]
     assert email_relay._email_message(raw, attachment_limit=0)[1] == []
 
 
@@ -268,7 +270,7 @@ async def test_partial_delivery_is_never_retried(monkeypatch, relay_settings):
     await email_relay.EmailRelay(settings, telegram).poll_once()
     assert delivery_states(settings) == [(mail.validity, uid, "uncertain")]
     assert len(telegram.texts) == 1
-    assert telegram.documents == [("данные.txt", "Пример".encode(), 217)]
+    assert telegram.documents == [("данные.txt", "Пример\r\n".encode(), 217)]
 
 
 @pytest.mark.asyncio

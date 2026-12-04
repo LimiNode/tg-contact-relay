@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 import yaml
+from .email_files import SUPPORTED_EXTENSIONS
 
 
 class ConfigError(ValueError):
@@ -58,7 +59,7 @@ _SCHEMA = {
     "storage": {"database"},
     "localization": {"directory"},
     "logging": {"level"},
-    "email": {"imap", "folder", "poll_interval_seconds", "forward_attachments", "mark_as_read", "import_existing_messages", "max_message_bytes", "max_attachment_bytes"},
+    "email": {"imap", "folder", "poll_interval_seconds", "forward_attachments", "mark_as_read", "import_existing_messages", "max_message_bytes", "max_attachment_bytes", "forward_inline_images", "images_as_documents", "max_total_attachment_bytes", "max_attachment_count", "max_mime_parts", "allowed_extensions"},
     "notifications": {"delivery_ack"},
 }
 ENV_KEYS = {
@@ -180,6 +181,12 @@ class Settings:
     email_import_existing_messages: bool = False
     email_max_message_bytes: int = 5 * 1024 * 1024
     email_max_attachment_bytes: int = 2 * 1024 * 1024
+    email_forward_inline_images: bool = False
+    email_images_as_documents: bool = True
+    email_max_total_attachment_bytes: int = 6 * 1024 * 1024
+    email_max_attachment_count: int = 3
+    email_max_mime_parts: int = 100
+    email_allowed_extensions: tuple[str, ...] = ("txt",)
     require_consent: bool = False
     consent_version: str = ""
     delivery_ack_enabled: bool = True
@@ -326,6 +333,12 @@ class Settings:
             email_import_existing_messages=_boolean(email.get("import_existing_messages", False), "email.import_existing_messages"),
             email_max_message_bytes=_positive(email.get("max_message_bytes", 5 * 1024 * 1024), "email.max_message_bytes", maximum=50 * 1024 * 1024),
             email_max_attachment_bytes=_positive(email.get("max_attachment_bytes", 2 * 1024 * 1024), "email.max_attachment_bytes", maximum=50 * 1024 * 1024),
+            email_forward_inline_images=_boolean(email.get("forward_inline_images", False), "email.forward_inline_images"),
+            email_images_as_documents=_boolean(email.get("images_as_documents", True), "email.images_as_documents"),
+            email_max_total_attachment_bytes=_positive(email.get("max_total_attachment_bytes", 6 * 1024 * 1024), "email.max_total_attachment_bytes", maximum=50 * 1024 * 1024),
+            email_max_attachment_count=_positive(email.get("max_attachment_count", 3), "email.max_attachment_count", maximum=100),
+            email_max_mime_parts=_positive(email.get("max_mime_parts", 100), "email.max_mime_parts", maximum=500),
+            email_allowed_extensions=_strings(email.get("allowed_extensions", ["txt"]), "email.allowed_extensions"),
             require_consent=require_consent, consent_version=consent_version,
             delivery_ack_enabled=_boolean(ack.get("enabled", True), "notifications.delivery_ack.enabled"),
             delivery_ack_delete_after_seconds=delete_after,
@@ -334,6 +347,8 @@ class Settings:
         )
         if settings.email_max_attachment_bytes > settings.email_max_message_bytes:
             raise ConfigError("email.max_attachment_bytes must not exceed email.max_message_bytes")
+        if not settings.email_allowed_extensions or set(settings.email_allowed_extensions) - SUPPORTED_EXTENSIONS:
+            raise ConfigError("email.allowed_extensions must contain supported lowercase file extensions")
         if validate_locales:
             from .locales import Locales
             Locales(settings.locales_dir, settings.languages, settings.default_language)

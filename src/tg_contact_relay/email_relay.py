@@ -18,15 +18,20 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from .config import Settings
-from .telegram import TelegramClient, TelegramError
+from .telegram import TelegramClient, TelegramError, TelegramTransportError
+from .email_files import collect_attachments
+from .health import RuntimeHealth
 
 
 log = logging.getLogger(__name__)
 _BATCH_SIZE = 20
 _UID_WINDOW_SIZE = 10000
 _RETRY_BATCH_SIZE = 5
-_MAX_ATTACHMENTS = 3
 _TEXT_LIMIT = 4000
+
+
+class MimeLimitError(ValueError):
+    pass
 
 
 class _BoundedIMAP(imaplib.IMAP4_SSL):
@@ -157,8 +162,16 @@ def _limit(value: str, size: int, suffix: str) -> str:
     return encoded[: (size - len(suffix)) * 2].decode("utf-16-le", errors="ignore") + suffix
 
 
-def _email_message(raw: bytes, *, attachment_limit: int) -> tuple[str, list[tuple[str, bytes]]]:
-    message = BytesParser(policy=policy.default).parsebytes(raw)
+def _email_message(raw: bytes, *, attachment_limit: int, config: Settings | None = None) -> tuple[str, list[tuple[str, bytes]]]:
+    config = config or Settings()
+    count = 0
+    def factory(**kwargs):
+        nonlocal count
+        count += 1
+        if count > config.email_max_mime_parts:
+            raise MimeLimitError('MIME part limit')
+        return EmailMessage(**kwargs)
+    message = BytesParser(_class=factory, policy=policy.default).parsebytes(raw)
     sender = _limit(" ".join(_plain(str(message.get("From", ""))).split()), 400, "…") or "(unknown)"
     subject = _limit(" ".join(_plain(str(message.get("Subject", ""))).split()), 400, "…") or "(no subject)"
     part = message.get_body(preferencelist=("plain", "html"))
@@ -169,21 +182,16 @@ def _email_message(raw: bytes, *, attachment_limit: int) -> tuple[str, list[tupl
         parser.close()
         body = _plain("".join(parser.parts))
     attachments = []
+    skipped = []
     if attachment_limit:
-        for item in message.iter_attachments():
-            filename = item.get_filename() or ""
-            if item.get_content_type() != "text/plain" or not filename.lower().endswith(".txt"):
-                continue
-            data = item.get_payload(decode=True)
-            if not data or len(data) > attachment_limit:
-                continue
-            content = _text_content(item).encode("utf-8")
-            if content and len(content) <= attachment_limit:
-                cleaned = re.sub(r"[^\w.-]", "_", filename[:-4])[:80].strip("._") or "attachment"
-                attachments.append((cleaned + ".txt", content))
-                if len(attachments) == _MAX_ATTACHMENTS:
-                    break
+        attachments, skipped = collect_attachments(message, limit=attachment_limit,
+            total_limit=config.email_max_total_attachment_bytes, count_limit=config.email_max_attachment_count,
+            inline=config.email_forward_inline_images, allowed=config.email_allowed_extensions)
     text = f"New email\nFrom: {sender}\nSubject: {subject}\n\n{body or '(no text body)'}"
+    if skipped:
+        notice = '\n\nSkipped attachments (see original mailbox):\n' + '\n'.join(skipped)
+        notice = _limit(notice, 1500, '…')
+        text = _limit(text, _TEXT_LIMIT - len(notice.encode('utf-16-le')) // 2, '\n[Text truncated.]') + notice
     return _limit(text, _TEXT_LIMIT, "\n\n[Text truncated. See the original in the mailbox.]"), attachments
 
 
@@ -298,6 +306,7 @@ class EmailRelay:
         self.health = "starting"
         self._stop = asyncio.Event()
         self._state: _EmailState | None = None
+        self.diagnostics = RuntimeHealth(settings)
 
     def stop(self) -> None:
         self._stop.set()
@@ -326,14 +335,17 @@ class EmailRelay:
             self.health = "stopped"
 
     async def poll_once(self) -> None:
+        self.diagnostics.progress('email')
         try:
             healthy = await self._poll()
         except (imaplib.IMAP4.error, OSError, sqlite3.Error):
             if self.health != "degraded":
                 log.warning("Email polling failed. The relay will reconnect.")
             self.health = "degraded"
+            self.diagnostics.progress('email', success=False)
         else:
             self.health = "ok" if healthy else "degraded"
+            self.diagnostics.progress('email', success=healthy)
 
     def _connect(self):
         config = self.settings
@@ -366,6 +378,7 @@ class EmailRelay:
             self._state = await asyncio.to_thread(self._make_state)
         state = self._state
         mail, validity, uidnext = await asyncio.to_thread(self._connect)
+        self.diagnostics.progress('email')
         try:
             cursor, quarantined = await asyncio.to_thread(
                 state.prepare, validity, uidnext, config.email_import_existing_messages,
@@ -376,6 +389,7 @@ class EmailRelay:
             retries = await asyncio.to_thread(state.retries, validity)
             last = min(uidnext - 1, cursor + _UID_WINDOW_SIZE)
             fresh = await asyncio.to_thread(_search, mail, cursor + 1, last)
+            self.diagnostics.progress('email', success=True, poll=True)
             healthy = True
             for uid in fresh[:_BATCH_SIZE] + retries:
                 if self._stop.is_set():
@@ -390,7 +404,9 @@ class EmailRelay:
 
     async def _process(self, mail, state: _EmailState, validity: int, uid: int) -> bool:
         config = self.settings
+        self.diagnostics.progress('email')
         raw = await asyncio.to_thread(_fetch, mail, uid, config.email_max_message_bytes)
+        self.diagnostics.progress('email')
         if raw is None:
             if await asyncio.to_thread(state.claim, validity, uid):
                 await asyncio.to_thread(state.finish, validity, uid, "skipped")
@@ -403,7 +419,11 @@ class EmailRelay:
                 text, attachments = await asyncio.to_thread(
                     _email_message, raw,
                     attachment_limit=config.email_max_attachment_bytes if config.email_forward_attachments else 0,
+                    config=config,
                 )
+            except MimeLimitError:
+                text = 'New email exceeds the MIME structure limit. See the original in the mailbox.'
+                attachments = []
             except (errors.MessageError, ValueError, TypeError, LookupError, AssertionError, RecursionError):
                 text = "New email could not be decoded. See the original in the mailbox."
                 attachments = []
@@ -412,10 +432,15 @@ class EmailRelay:
         confirmed = False
         topic_id = config.telegram_email_topic_id
         try:
-            await self.telegram.send_text(text, topic_id=topic_id)
+            parent_id = await self.telegram.send_text(text, topic_id=topic_id)
+            self.diagnostics.progress('email')
             confirmed = True
+            if attachments and (type(parent_id) is not int or parent_id <= 0):
+                raise TelegramTransportError('Email notification has no confirmed reply target')
             for filename, content in attachments:
-                await self.telegram.send_document(filename, content, topic_id=topic_id)
+                method = self.telegram.send_photo if not config.email_images_as_documents and filename.rsplit('.', 1)[-1].lower() in {'jpg', 'jpeg', 'png'} else self.telegram.send_document
+                await method(filename, content, topic_id=topic_id, reply_to_message_id=parent_id)
+                self.diagnostics.progress('email')
         except TelegramError as exc:
             result = "retry" if exc.definite and not confirmed else "uncertain"
             await asyncio.to_thread(state.finish, validity, uid, result)

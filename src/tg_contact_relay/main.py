@@ -23,6 +23,8 @@ from .relay import TelegramRelay
 from .process_lock import ProcessLock
 from .locales import Locales
 from .telegram import TelegramClient, TelegramError, TelegramRejectedError, TelegramTransportError
+from .health import RuntimeHealth, sd_notify
+from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramRetryAfter
 
 logger = logging.getLogger("contact-relay")
 ALLOWED_SUBJECTS = {"collaboration", "project", "research", "media", "support", "question", "other"}
@@ -140,6 +142,7 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
     """
     config = settings or Settings.from_env()
     locales = Locales(config.locales_dir, config.languages, config.default_language)
+    diagnostics = RuntimeHealth(config)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -148,6 +151,8 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
         email_worker = None
         email_task = None
         cleanup_task = None
+        monitor_task = None
+        validated = True
         stopping = False
         _app.state.polling_status = "starting" if config.telegram_polling_enabled else "disabled"
         _app.state.polling_error = None
@@ -182,9 +187,23 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                 if not stopping and on_email_failure is not None:
                     on_email_failure()
 
+        async def run_monitor() -> None:
+            try:
+                await diagnostics.monitor(system_notice)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error('Runtime monitor failed (%s)', type(exc).__name__)
+            finally:
+                if not stopping:
+                    diagnostics.database_ok = False
+                    callback = on_polling_failure or on_email_failure
+                    if callback:
+                        callback()
+
         async def run_polling() -> None:
             try:
-                await relay.run(validated=True, locked=True)
+                await relay.run(validated=validated, locked=True)
             except asyncio.CancelledError:
                 if not stopping:
                     _app.state.polling_status = "failed"
@@ -211,20 +230,40 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
                 lock.__enter__()
             if config.telegram_polling_enabled:
                 relay = TelegramRelay(config)
-                await relay.validate_telegram()
+                relay.diagnostics = diagnostics
+                try:
+                    await relay.validate_telegram()
+                    diagnostics.progress('telegram', success=True)
+                except (TelegramNetworkError, TelegramServerError, TelegramRetryAfter, OSError, asyncio.TimeoutError):
+                    validated = False
+                    diagnostics.progress('telegram', success=False)
                 polling_task = asyncio.create_task(run_polling(), name="telegram-polling")
                 _app.state.relay = relay
                 _app.state.polling_status = "running"
             if config.email_enabled:
                 email_worker = EmailRelay(config, _app.state.telegram)
+                email_worker.diagnostics = diagnostics
                 _app.state.email_worker = email_worker
                 _app.state.email_status = "running"
                 email_task = asyncio.create_task(run_email(), name="email-relay")
             if config.web_contact_api and _app.state.limiter is not None:
                 cleanup_task = asyncio.create_task(cleanup_limits(), name="rate-limit-cleanup")
+            async def system_notice(key):
+                body = locales.get(key, config.default_language, bot_name=config.bot_name) + '\n' + diagnostics.text(locales, config.default_language)
+                if relay:
+                    await relay.send_system_notice(body)
+                elif config.telegram_system_topic_id:
+                    await _app.state.telegram.send_text(body, topic_id=config.telegram_system_topic_id)
+            monitor_task = asyncio.create_task(run_monitor(), name='runtime-health')
             yield
         finally:
             stopping = True
+            diagnostics.stopping = True
+            sd_notify('STOPPING=1')
+            if monitor_task:
+                monitor_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await monitor_task
             if cleanup_task:
                 cleanup_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -260,6 +299,7 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
     if config.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(config.allowed_origins), allow_methods=["POST", "OPTIONS"], allow_headers=["Content-Type"], max_age=600)
     app.state.settings = config
+    app.state.runtime_health = diagnostics
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
         if request.url.path == "/api/v1/contact":
@@ -296,6 +336,13 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
             if config.email_enabled:
                 content["email"] = email_status
             return JSONResponse(status_code=503, content=content)
+        if not diagnostics.ready:
+            content = {'status': 'degraded'}
+            if config.telegram_polling_enabled:
+                content['polling'] = diagnostics.state('telegram')
+            if config.email_enabled:
+                content['email'] = diagnostics.state('email')
+            return JSONResponse(status_code=503, content=content)
         if not config.telegram_polling_enabled:
             if config.email_enabled:
                 return {"status": "ok", "email": "ok"}
@@ -303,6 +350,10 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
         if config.email_enabled:
             return {"status": "ok", "polling": "running", "email": "ok"}
         return {"status": "ok", "polling": "running"}
+
+    @app.get('/livez')
+    async def livez():
+        return JSONResponse(status_code=200 if diagnostics.live else 503, content={'status': 'ok' if diagnostics.live else 'stalled'})
 
     async def contact(payload: ContactPayload, request: Request) -> dict[str, str]:
         if config.missing_secrets():
