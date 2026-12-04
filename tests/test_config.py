@@ -56,6 +56,28 @@ def test_bad_yaml_values_rejected(instance, section, key, value):
         Settings.from_files(instance / "config.yaml", environ={})
 
 
+@pytest.mark.parametrize("value", [
+    False, {"unknown": True}, {"enabled": "true"}, {"delete_after_seconds": True},
+    {"delete_after_seconds": -1}, {"delete_after_seconds": 86401}, {"delete_after_seconds": 1.5},
+    {"countdown": "true"}, {"countdown_interval_seconds": 0}, {"countdown_interval_seconds": True},
+])
+def test_delivery_ack_configuration_is_strict(instance, value):
+    update_config(instance, "notifications", "delivery_ack", value)
+    with pytest.raises(ConfigError):
+        Settings.from_files(instance / "config.yaml", environ={})
+
+
+def test_missing_notification_section_keeps_previous_behaviour(instance):
+    path = instance / 'config.yaml'
+    data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    data.pop('notifications')
+    path.write_text(yaml.safe_dump(data), encoding='utf-8')
+    settings = Settings.from_files(path, environ={})
+    assert settings.delivery_ack_enabled
+    assert settings.delivery_ack_delete_after_seconds == 0
+    assert not settings.delivery_ack_countdown
+
+
 @pytest.mark.parametrize("value", ["", "contains spaces", "x" * 65, "версия", "x\nnext"])
 def test_required_consent_version_is_a_bounded_identifier(instance, value):
     update_config(instance, "privacy", "require_consent", True)

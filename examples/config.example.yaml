@@ -46,6 +46,13 @@ privacy:
   require_consent: false
   consent_version: ""
 
+notifications:
+  delivery_ack:
+    enabled: true
+    delete_after_seconds: 0 # 0 preserves the acknowledgement
+    countdown: false
+    countdown_interval_seconds: 2
+
 # Relative paths are resolved next to this YAML file, not the shell cwd.
 storage:
   database: data/relay.sqlite3

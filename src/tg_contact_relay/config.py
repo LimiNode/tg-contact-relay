@@ -59,6 +59,7 @@ _SCHEMA = {
     "localization": {"directory"},
     "logging": {"level"},
     "email": {"imap", "folder", "poll_interval_seconds", "forward_attachments", "mark_as_read", "import_existing_messages", "max_message_bytes", "max_attachment_bytes"},
+    "notifications": {"delivery_ack"},
 }
 ENV_KEYS = {
     "TELEGRAM_BOT_TOKEN", "TELEGRAM_ADMIN_CHAT_ID", "TELEGRAM_ADMIN_USER_IDS",
@@ -181,6 +182,10 @@ class Settings:
     email_max_attachment_bytes: int = 2 * 1024 * 1024
     require_consent: bool = False
     consent_version: str = ""
+    delivery_ack_enabled: bool = True
+    delivery_ack_delete_after_seconds: int = 0
+    delivery_ack_countdown: bool = False
+    delivery_ack_countdown_interval_seconds: int = 2
 
     @classmethod
     def from_files(cls, config_path: str | Path, env_path: str | Path | None = None, *, environ: Mapping[str, str] | None = None, validate_locales: bool = True) -> "Settings":
@@ -208,7 +213,15 @@ class Settings:
 
     @classmethod
     def _build(cls, s: dict[str, dict[str, Any]], env: Mapping[str, str], base: Path, *, validate_locales: bool) -> "Settings":
-        instance, bot, f, rate, web, http, captcha, privacy, storage, localization, logging, email = (s[key] for key in _SCHEMA)
+        instance, bot, f, rate, web, http, captcha, privacy, storage, localization, logging, email, notifications = (s[key] for key in _SCHEMA)
+        ack = notifications.get("delivery_ack", {})
+        if not isinstance(ack, dict):
+            raise ConfigError("notifications.delivery_ack must be a mapping")
+        if set(ack) - {"enabled", "delete_after_seconds", "countdown", "countdown_interval_seconds"}:
+            raise ConfigError("Unknown keys in notifications.delivery_ack")
+        delete_after = ack.get("delete_after_seconds", 0)
+        if type(delete_after) is not int or not 0 <= delete_after <= 86400:
+            raise ConfigError("notifications.delivery_ack.delete_after_seconds must be an integer from 0 to 86400")
         require_consent = _boolean(privacy.get("require_consent", False), "privacy.require_consent")
         consent_version = _string(privacy.get("consent_version", ""), "privacy.consent_version", allow_empty=not require_consent)
         if consent_version and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", consent_version):
@@ -314,6 +327,10 @@ class Settings:
             email_max_message_bytes=_positive(email.get("max_message_bytes", 5 * 1024 * 1024), "email.max_message_bytes", maximum=50 * 1024 * 1024),
             email_max_attachment_bytes=_positive(email.get("max_attachment_bytes", 2 * 1024 * 1024), "email.max_attachment_bytes", maximum=50 * 1024 * 1024),
             require_consent=require_consent, consent_version=consent_version,
+            delivery_ack_enabled=_boolean(ack.get("enabled", True), "notifications.delivery_ack.enabled"),
+            delivery_ack_delete_after_seconds=delete_after,
+            delivery_ack_countdown=_boolean(ack.get("countdown", False), "notifications.delivery_ack.countdown"),
+            delivery_ack_countdown_interval_seconds=_positive(ack.get("countdown_interval_seconds", 2), "notifications.delivery_ack.countdown_interval_seconds", maximum=86400),
         )
         if settings.email_max_attachment_bytes > settings.email_max_message_bytes:
             raise ConfigError("email.max_attachment_bytes must not exceed email.max_message_bytes")

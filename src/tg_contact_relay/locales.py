@@ -15,8 +15,8 @@ MESSAGE_KEYS = frozenset({
     "contact_subject_collaboration", "contact_subject_project", "contact_subject_research", "contact_subject_media",
     "contact_subject_support", "contact_subject_question", "contact_subject_other",
 })
-FIELDS = frozenset({"bot_name", "name", "number", "user_id", "status", "retry_after", "consent_version"})
-OPTIONAL_MESSAGE_KEYS = frozenset({"contact_reply_contact", "contact_consent"})
+FIELDS = frozenset({"bot_name", "name", "number", "user_id", "status", "retry_after", "consent_version", "seconds"})
+OPTIONAL_MESSAGE_KEYS = frozenset({"contact_reply_contact", "contact_consent", "delivered_countdown"})
 
 
 class Locales:
@@ -43,10 +43,11 @@ class Locales:
                         if field is not None and (field not in FIELDS or conversion or "{" in spec or "}" in spec):
                             raise ConfigError(f"Unsupported placeholder in {language}.{key}")
                         if field is not None:
-                            format(1 if field in {"number", "user_id"} else "value", spec)
+                            format(1 if field in {"number", "user_id", "seconds"} else "value", spec)
                 except (ValueError, TypeError) as exc:
                     raise ConfigError(f"Invalid template in {language}.{key}") from exc
             data.setdefault("contact_reply_contact", "Контакт для ответа" if language.split("-")[0] == "ru" else "Contact information")
+            data.setdefault("delivered_countdown", "Удаление через {seconds} сек." if language.split("-")[0] == "ru" else "Deleting in {seconds} sec.")
             data.setdefault("contact_consent", "Согласие на обработку данных получено. Версия документа {consent_version}." if language.split("-")[0] == "ru" else "Consent to data processing received. Document version {consent_version}.")
             self._messages[language] = data
 
