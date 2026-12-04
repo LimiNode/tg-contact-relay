@@ -1,7 +1,9 @@
 # HTTP API
 
 `GET /healthz` returns `{"status":"ok"}` without configuration details.
-Readiness also checks worker progress age and SQLite. A `stale` component means
+Readiness also requires a fresh completed poll for each enabled channel and checks
+worker progress age and SQLite. Startup validation alone is not readiness, and
+auxiliary acknowledgement edits/deletions cannot restore it. A `stale` component means
 its expected progress budget was exceeded. Local `GET /livez` distinguishes a
 stalled/local failure from a retrying remote dependency: retries can be live
 while not ready. Keep `/livez` on loopback; the public Nginx route allowlist

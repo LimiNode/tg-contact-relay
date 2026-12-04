@@ -45,6 +45,7 @@ class StableRelay:
 
     async def run(self, *, validated=False, locked=False):
         assert validated and locked
+        self.diagnostics.progress('telegram', success=True, poll=True)
         await self.event.wait()
 
     async def stop(self):
