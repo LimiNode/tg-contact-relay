@@ -6,7 +6,7 @@ Optional [strict web reply-contact validation](docs/contact-validation.md) can b
 
 A self-hosted contact relay that brings Telegram conversations, website inquiries, and incoming email into a unified Telegram forum inbox.
 
-Version **0.1.0** · Python **3.12 / 3.13** · MIT · [Releases](https://github.com/LimiNode/tg-contact-relay/releases)
+Version **0.1.1** · Python **3.12 / 3.13** · MIT · [Releases](https://github.com/LimiNode/tg-contact-relay/releases)
 
 Use it for an independent developer, small project, or website that needs a shared inbox without a separate support dashboard. Each instance has its own bot, private administrative forum, configuration, localization, SQLite state and optional HTTP listener. The application is brand-neutral; lab-specific copy belongs to instance configuration.
 
@@ -44,7 +44,7 @@ Linux with systemd is the documented production deployment. Python 3.12 and 3.13
 Install the tagged source or an attached wheel from [GitHub Releases](https://github.com/LimiNode/tg-contact-relay/releases). There is no claimed PyPI publication.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/LimiNode/tg-contact-relay.git
+git clone --branch v0.1.1 --depth 1 https://github.com/LimiNode/tg-contact-relay.git
 cd tg-contact-relay
 python3.12 -m venv .venv
 . .venv/bin/activate
@@ -54,7 +54,7 @@ chmod 600 .env
 cp -r examples/locales ./locales
 ```
 
-No test extras are needed to run the application. For an attached wheel, use `python -m pip install ./tg_contact_relay-0.1.0-py3-none-any.whl`; example configuration and deployment files are in the source archive/repository.
+No test extras are needed to run the application. For an attached wheel, use `python -m pip install ./tg_contact_relay-0.1.1-py3-none-any.whl`; example configuration and deployment files are in the source archive/repository.
 
 ## Minimal Telegram instance
 
@@ -120,7 +120,7 @@ Definite API refusals, uncertain results and partial albums have distinct notice
 tg-contact-relay-recover --database /path/to/relay.sqlite3 list
 ```
 
-Stop the instance before changing state. After checking Telegram, `mark-delivered` records `verified_delivered_no_route`; it cannot restore a lost Reply mapping. `retry` records `released` and requires a **new** sender message; it does not replay the original. Website requests with uncertain transport results do not have a durable reconciliation journal; rate-limit records are not proof of receipt. See [recovery](docs/recovery.md) and [upgrade notes](docs/releases/v0.1.0.md).
+Stop the instance before changing state. After checking Telegram, `mark-delivered` records `verified_delivered_no_route`; it cannot restore a lost Reply mapping. `retry` records `released` and requires a **new** sender message; it does not replay the original. Website requests with uncertain transport results do not have a durable reconciliation journal; rate-limit records are not proof of receipt. See [recovery](docs/recovery.md) and [upgrade notes](docs/releases/v0.1.1.md).
 
 ## Operations, security and multiple instances
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1 — 2026-12-04
+
+- Optional strict web reply-contact validation: email or HTTPS profile links on configured services. The default remains `legacy` for existing configurations and clients.
+- Parsed URL authorities and profile-path allowlists reject fake hosts, userinfo, explicit ports, unsafe characters and inappropriate service routes. No account or network probes are performed.
+- Configurable email acceptance, five default social services and four optional services; 119 shared JS/Python fixtures and direct HTTP rejection checks before CAPTCHA/delivery.
+- Explicit IDNA runtime dependency and packaged fixture data for source-distribution tests.
+
+SQLite schema, Telegram/Gmail delivery, deduplication, CAPTCHA, consent and recovery behavior remain unchanged. See [upgrade and rollback notes](docs/releases/v0.1.1.md).
+
 ## 0.1.0 — 2026-12-04
 
 First ordinary release after the published `v0.1.0-beta.1` prerelease. This is a 0.x interface; configuration/API changes may still occur in future releases.

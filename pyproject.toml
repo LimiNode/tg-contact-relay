@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tg-contact-relay"
-version = "0.1.0"
+version = "0.1.1"
 description = "Lightweight self-hosted Telegram contact relay with two-way messaging, forum-based inbox, web API, and multi-instance deployment."
 readme = "README.md"
 license = { file = "LICENSE" }
