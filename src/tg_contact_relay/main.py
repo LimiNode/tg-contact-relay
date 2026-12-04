@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 
 from .captcha import CaptchaError, CaptchaVerifier
 from .config import Settings
+from .contact_validation import valid_reply_contact
 from .email_relay import EmailRelay
 from .rate_limit import RateLimitExceeded, RateLimiter
 from .relay import TelegramRelay
@@ -373,6 +374,12 @@ def create_app(settings: Settings | None = None, *, captcha: CaptchaVerifier | N
             raise HTTPException(status_code=422, detail="consent and the current document version are required")
         if payload.consent and not payload.consent_version:
             raise HTTPException(status_code=422, detail="consent document version is required")
+        if config.contact_validation_mode == "strict":
+            # Inspect the original field too: model trimming must not conceal controls.
+            raw = await request.json()
+            contact = raw.get("reply_contact") if raw.get("reply_contact") is not None else raw.get("email")
+            if not valid_reply_contact(contact, allow_email=config.contact_allow_email, social_profiles=config.contact_social_profiles):
+                raise HTTPException(status_code=422, detail="contact does not satisfy the configured reply-contact policy")
         if config.captcha_enabled:
             if not payload.captcha_token.strip():
                 raise HTTPException(status_code=400, detail="CAPTCHA verification failed")

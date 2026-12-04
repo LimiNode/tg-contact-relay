@@ -31,6 +31,29 @@ def update_config(instance: Path, section: str, key: str, value) -> None:
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
 
 
+def test_contact_policy_defaults_and_opt_in(instance):
+    settings = Settings.from_files(instance / 'config.yaml', environ={})
+    assert settings.contact_validation_mode == 'legacy'
+    assert settings.contact_allow_email
+    update_config(instance, 'contact', 'validation', {
+        'mode': 'strict', 'allow_email': False, 'social_profiles': ['telegram', 'discord'],
+    })
+    settings = Settings.from_files(instance / 'config.yaml', environ={})
+    assert settings.contact_validation_mode == 'strict'
+    assert not settings.contact_allow_email
+    assert settings.contact_social_profiles == ('telegram', 'discord')
+
+
+@pytest.mark.parametrize('value', [None, True, [], {'typo': True}, {'mode': 'unknown'},
+    {'allow_email': 'yes'}, {'social_profiles': 'telegram'}, {'social_profiles': ['skype']},
+    {'social_profiles': ['telegram', 'telegram']},
+    {'mode': 'strict', 'allow_email': False, 'social_profiles': []}])
+def test_contact_policy_rejects_bad_config(instance, value):
+    update_config(instance, 'contact', 'validation', value)
+    with pytest.raises(ConfigError):
+        Settings.from_files(instance / 'config.yaml', environ={})
+
+
 def test_strict_files_and_relative_paths(instance, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     settings = Settings.from_files(instance / "config.yaml", environ={})

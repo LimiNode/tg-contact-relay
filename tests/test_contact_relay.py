@@ -32,13 +32,54 @@ class RejectCaptcha(FakeCaptcha):
     async def verify(self, token, *, remote_ip=None):
         return False
 
-def make_client(tmp_path: Path, *, max_requests=3, global_limit=100, telegram=None):
+def make_client(tmp_path: Path, *, max_requests=3, global_limit=100, telegram=None, strict=False):
     settings = replace(Settings.from_env(), telegram_bot_token="token", telegram_chat_id="chat", telegram_admin_chat_id="chat", telegram_admin_user_ids=(42,), telegram_website_topic_id=42, telegram_polling_enabled=False, turnstile_secret_key="secret", turnstile_expected_hostname="example.test", rate_limit_secret="test-secret", rate_limit_max_requests=max_requests, global_rate_limit_per_day=global_limit, database_path=str(tmp_path / "relay.sqlite3"), allowed_origins=("https://example.test",), trusted_proxy_ips=("127.0.0.1",), web_contact_api=True, captcha_enabled=True)
+    if strict:
+        settings = replace(settings, contact_validation_mode='strict')
     captcha, telegram = FakeCaptcha(), telegram or FakeTelegram()
     return TestClient(create_app(settings, captcha=captcha, telegram=telegram)), telegram
 
 def payload(token="token"):
     return {"subject": "collaboration", "name": "Ada", "email": "ada@example.org", "message": "Hello", "captcha_token": token}
+
+
+@pytest.mark.parametrize('value', ['+7 900 000 00 00', '@bare_handle', 'arbitrary text',
+    'https://t.me.evil.test/valid_user', 'https://evil@t.me/valid_user', '\nada@example.org'])
+@pytest.mark.parametrize('field', ['reply_contact', 'email'])
+def test_strict_contact_rejected_before_captcha_or_delivery(tmp_path, value, field):
+    client, telegram = make_client(tmp_path, strict=True)
+    data = {**payload(), field: value}
+    assert client.post('/api/v1/contact', json=data).status_code == 422
+    assert not client.app.state.captcha.tokens
+    assert not telegram.messages
+
+
+@pytest.mark.parametrize('field,value', [('email', 'ada@example.org'),
+    ('reply_contact', 'https://t.me/valid_user'), ('reply_contact', 'почта@пример.рф')])
+def test_strict_accepts_contact_and_preserves_delivery_controls(tmp_path, field, value):
+    client, telegram = make_client(tmp_path, strict=True, max_requests=1)
+    data = payload()
+    data.pop('email')
+    data[field] = value
+    assert client.post('/api/v1/contact', json=data).status_code == 202
+    assert telegram.messages[0][field] == value
+    assert client.post('/api/v1/contact', json=data).status_code == 400  # CAPTCHA replay
+    data['captcha_token'] = 'fresh'
+    assert client.post('/api/v1/contact', json=data).status_code == 429
+
+
+def test_strict_contact_does_not_bypass_required_consent(tmp_path):
+    settings = replace(Settings.from_env(), telegram_bot_token='token', telegram_chat_id='chat',
+        telegram_admin_chat_id='chat', telegram_website_topic_id=42, telegram_polling_enabled=False,
+        rate_limit_secret='test-secret', database_path=str(tmp_path / 'consent.sqlite3'),
+        web_contact_api=True, captcha_enabled=False, contact_validation_mode='strict',
+        require_consent=True, consent_version='2026-12-04')
+    telegram = FakeTelegram()
+    client = TestClient(create_app(settings, telegram=telegram))
+    assert client.post('/api/v1/contact', json=payload()).status_code == 422
+    assert not telegram.messages
+    data = {**payload(), 'consent': True, 'consent_version': '2026-12-04'}
+    assert client.post('/api/v1/contact', json=data).status_code == 202
 
 def test_health_does_not_expose_secrets(tmp_path):
     client, _ = make_client(tmp_path)

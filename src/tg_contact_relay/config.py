@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from dotenv import dotenv_values
 import yaml
 from .email_files import SUPPORTED_EXTENSIONS
+from .contact_validation import DEFAULT_SOCIAL_PROFILES, SOCIAL_PROFILES
 
 
 class ConfigError(ValueError):
@@ -61,6 +62,7 @@ _SCHEMA = {
     "logging": {"level"},
     "email": {"imap", "folder", "poll_interval_seconds", "forward_attachments", "mark_as_read", "import_existing_messages", "max_message_bytes", "max_attachment_bytes", "forward_inline_images", "images_as_documents", "max_total_attachment_bytes", "max_attachment_count", "max_mime_parts", "allowed_extensions"},
     "notifications": {"delivery_ack"},
+    "contact": {"validation"},
 }
 ENV_KEYS = {
     "TELEGRAM_BOT_TOKEN", "TELEGRAM_ADMIN_CHAT_ID", "TELEGRAM_ADMIN_USER_IDS",
@@ -196,6 +198,9 @@ class Settings:
     delivery_ack_delete_after_seconds: int = 0
     delivery_ack_countdown: bool = False
     delivery_ack_countdown_interval_seconds: int = 2
+    contact_validation_mode: str = "legacy"
+    contact_allow_email: bool = True
+    contact_social_profiles: tuple[str, ...] = DEFAULT_SOCIAL_PROFILES
 
     @classmethod
     def from_files(cls, config_path: str | Path, env_path: str | Path | None = None, *, environ: Mapping[str, str] | None = None, validate_locales: bool = True) -> "Settings":
@@ -223,7 +228,19 @@ class Settings:
 
     @classmethod
     def _build(cls, s: dict[str, dict[str, Any]], env: Mapping[str, str], base: Path, *, validate_locales: bool) -> "Settings":
-        instance, bot, f, rate, web, http, captcha, privacy, storage, localization, logging, email, notifications = (s[key] for key in _SCHEMA)
+        instance, bot, f, rate, web, http, captcha, privacy, storage, localization, logging, email, notifications, contact = (s[key] for key in _SCHEMA)
+        validation = contact.get("validation", {})
+        if not isinstance(validation, dict) or set(validation) - {"mode", "allow_email", "social_profiles"}:
+            raise ConfigError("contact.validation must be a mapping with known policy keys")
+        contact_mode = _string(validation.get("mode", "legacy"), "contact.validation.mode")
+        if contact_mode not in {"legacy", "strict"}:
+            raise ConfigError("contact.validation.mode must be legacy or strict")
+        contact_email = _boolean(validation.get("allow_email", True), "contact.validation.allow_email")
+        contact_profiles = _strings(validation.get("social_profiles", list(DEFAULT_SOCIAL_PROFILES)), "contact.validation.social_profiles")
+        if set(contact_profiles) - set(SOCIAL_PROFILES):
+            raise ConfigError("contact.validation.social_profiles contains unsupported services")
+        if contact_mode == "strict" and not contact_email and not contact_profiles:
+            raise ConfigError("contact.validation must allow at least one contact method in strict mode")
         ack = notifications.get("delivery_ack", {})
         if not isinstance(ack, dict):
             raise ConfigError("notifications.delivery_ack must be a mapping")
@@ -358,6 +375,7 @@ class Settings:
             email_max_mime_parts=_positive(email.get("max_mime_parts", 100), "email.max_mime_parts", maximum=500),
             email_allowed_extensions=_strings(email.get("allowed_extensions", ["txt"]), "email.allowed_extensions"),
             require_consent=require_consent, consent_version=consent_version,
+            contact_validation_mode=contact_mode, contact_allow_email=contact_email, contact_social_profiles=contact_profiles,
             delivery_ack_enabled=_boolean(ack.get("enabled", True), "notifications.delivery_ack.enabled"),
             delivery_ack_user_enabled=_boolean(ack.get("user_enabled", True), "notifications.delivery_ack.user_enabled"),
             delivery_ack_admin_enabled=_boolean(ack.get("admin_enabled", False), "notifications.delivery_ack.admin_enabled"),

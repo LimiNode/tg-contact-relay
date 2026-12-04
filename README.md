@@ -1,5 +1,7 @@
 # Telegram Contact Relay
 
+Optional [strict web reply-contact validation](docs/contact-validation.md) can be enabled per instance; existing configurations retain legacy behavior.
+
 **English** · [Русский](README.ru.md)
 
 A self-hosted contact relay that brings Telegram conversations, website inquiries, and incoming email into a unified Telegram forum inbox.
