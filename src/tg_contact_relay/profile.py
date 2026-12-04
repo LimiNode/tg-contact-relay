@@ -46,12 +46,18 @@ async def sync_profile(bot, settings, *, dry_run=False, output=print):
         result = await _call(getattr(bot, 'get_my_' + entry.field), **entry.arguments)
         return result if entry.field == 'commands' else getattr(result, entry.field)
 
+    def matches(entry, current):
+        if entry.field == 'commands':
+            # API models carry a private Bot binding; compare only public menu fields.
+            return [(c.command, c.description) for c in current] == [(c.command, c.description) for c in entry.desired]
+        return current == entry.desired
+
     ok = True
     errors = (TelegramAPIError, OSError, asyncio.TimeoutError)
     # Read the complete plan before making any change. An unreadable field is never overwritten.
     for entry in entries:
         try:
-            entry.changed = await read(entry) != entry.desired
+            entry.changed = not matches(entry, await read(entry))
             entry.readable = True
             output(entry.label + (': would update' if entry.changed else ': unchanged'))
         except errors:
@@ -73,7 +79,7 @@ async def sync_profile(bot, settings, *, dry_run=False, output=print):
                 ok = False
                 output(entry.label + ': update failed')
         try:
-            if await read(entry) != entry.desired:
+            if not matches(entry, await read(entry)):
                 ok = False
                 output(entry.label + ': verification mismatch')
         except errors:

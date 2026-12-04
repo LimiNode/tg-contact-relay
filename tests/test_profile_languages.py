@@ -107,7 +107,8 @@ class ProfileBot:
                     self.values[key] = kwargs[field]
                 return True
             value = self.values.get(key, [] if field == 'commands' else '')
-            return value if field == 'commands' else SimpleNamespace(**{field:value})
+            # Real API models have a private bot binding, absent from configured commands.
+            return [command.model_copy().as_(self) for command in value] if field == 'commands' else SimpleNamespace(**{field:value})
         return call
 
 
