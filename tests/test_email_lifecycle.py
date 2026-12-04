@@ -33,6 +33,8 @@ class StableEmail:
     instances = []
 
     def __init__(self, settings, telegram):
+        from tg_contact_relay.storage import ConversationStore
+        ConversationStore(settings.database_path)
         self.settings = settings
         self.telegram = telegram
         self.health = "starting"
@@ -42,6 +44,7 @@ class StableEmail:
 
     async def run(self):
         self.health = "ok"
+        self.diagnostics.progress('email', success=True, poll=True)
         await self.event.wait()
         self.health = "stopped"
 

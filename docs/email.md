@@ -1,5 +1,44 @@
 # Inbound email notifications
 
+## Attachment forwarding
+
+Forwarding remains disabled by default; old configurations allow only TXT.
+An instance can opt into supported images, PDF, OOXML office documents and
+text files. Images are documents by default to preserve bytes. With
+`images_as_documents: false`, JPEG/PNG use photo previews; other types remain
+documents. Supported attachments reply to the confirmed main email message.
+If its reply ID is unavailable, the result is uncertain and no orphan files
+are sent. There is no automatic replay after partial or uncertain delivery.
+
+Example opt-in limits (all byte limits are binary byte counts):
+
+```yaml
+email:
+  forward_attachments: true
+  forward_inline_images: true
+  images_as_documents: true
+  max_message_bytes: 41943040
+  max_attachment_bytes: 10485760
+  max_total_attachment_bytes: 26214400
+  max_attachment_count: 10
+  max_mime_parts: 100
+  allowed_extensions: [jpg, jpeg, png, webp, gif, pdf, docx, xlsx, pptx, txt, csv, json, log]
+```
+
+The raw-message limit includes MIME/base64 overhead. MIME part count is bounded
+while parsing, before traversing the tree. Each file and the combined decoded
+attachment size are bounded separately. Skipped files are listed with a safe
+Unicode filename and reason; the original stays in the mailbox. Nested MIME
+structures and attached Content-ID images are supported. Remote HTML resources
+are never loaded. No files are executed, documents opened or archives unpacked.
+
+Extension, declared MIME type and simple signatures/text checks must agree.
+Executable signatures and dangerous double extensions are rejected. OOXML
+checks recognize its ZIP container without extracting it; they do not prove
+document safety or substitute for antivirus scanning. Original decoded bytes
+are preserved, including text encodings and line endings. There is no disk
+attachment archive; SQLite and logs do not contain messages or file contents.
+
 The optional IMAP worker copies new incoming mail into a separate Telegram
 forum topic. Open the original message in the mailbox to reply by email.
 Replies in the Email topic stay inside that topic.
@@ -87,10 +126,10 @@ files. If copying a nested provider example elsewhere, adjust its
 - Body fetching is bounded by the message-size limit. Text and HTML bodies
   are normalized to a bounded Telegram notification; scripts and remote media
   are not executed or fetched.
-- Attachments are disabled by default. When enabled, up to three plain text
-  `.txt` attachments are forwarded within the per-file size limit. Filename
-  paths are removed. PDFs, executables, archives and other binary files stay
-  in the original mailbox.
+- Attachments are disabled by default. Legacy opt-in defaults allow up to
+  three TXT files. Supported images/PDF/office/text formats require an explicit
+  allowlist as shown above. Filename paths and unsafe controls are removed;
+  unsupported files remain in the original mailbox with a reason in the notice.
 - A definite Telegram rejection can be retried on a later check. A network
   failure after a possible delivery is recorded as uncertain and is not
   automatically repeated. Check the original mailbox and Email topic before

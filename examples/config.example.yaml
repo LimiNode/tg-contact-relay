@@ -77,3 +77,9 @@ email:
   import_existing_messages: false
   max_message_bytes: 5242880
   max_attachment_bytes: 2097152
+  forward_inline_images: false
+  images_as_documents: true
+  max_total_attachment_bytes: 6291456
+  max_attachment_count: 3
+  max_mime_parts: 100
+  allowed_extensions: [txt]

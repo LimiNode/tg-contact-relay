@@ -11,14 +11,7 @@ from .config import ConfigError, Settings
 
 
 async def run_telegram(settings: Settings) -> None:
-    from .relay import RelayUnavailable, TelegramRelay
-
-    relay = TelegramRelay(settings)
-    try:
-        await relay.run()
-        raise RelayUnavailable("Telegram polling stopped unexpectedly")
-    finally:
-        await relay.stop()
+    await run_workers_without_http(settings)
 
 
 async def run_workers_without_http(settings: Settings) -> None:

@@ -35,3 +35,47 @@ contact_subject_media: "Media"
 contact_subject_support: "Support"
 contact_subject_question: "Question"
 contact_subject_other: "Other"
+ping: ✅ Bot is running.
+user_help_title: 📖 Available commands
+admin_help_title: 📖 Administration commands
+user_help_footer: Send a message or attachment to contact the lab.
+admin_help_context: Help, ping and health work in System, Website, Email and user topics. Management commands work only in a user dialog topic.
+dialog_only: (dialog topic only)
+command_context: This command is unavailable here. Use /help for the allowed contexts.
+command_start: Start a conversation
+command_help: Show help
+command_ping: Check the bot
+command_health: Show service health
+command_info: Show dialog information
+command_ban: Block this dialog
+command_unban: Unblock this dialog
+command_close: Close this dialog
+command_note: Leave an internal note
+health_report: 'Contact Relay — {state}
+
+  Uptime: {uptime}
+
+  Telegram polling: {polling}
+
+  Last successful Telegram poll: {telegram_age}
+
+  HTTP API: {http}
+
+  SQLite: {database}
+
+  IMAP: {email}
+
+  Last successful IMAP poll: {email_age}
+
+  Version: {version}'
+health_uptime: '{days} d {hours} h {minutes} min {seconds} sec'
+health_age: '{seconds} sec ago'
+health_never: not yet
+health_ok: OK
+health_disabled: disabled
+health_starting: starting
+health_degraded: degraded
+health_stale: no progress
+system_degraded: '🟠 Contact Relay: prolonged channel or local component failure'
+system_recovered: '🟢 Contact Relay: service readiness restored'
+user_help_text_only: Send a text message to contact the lab.

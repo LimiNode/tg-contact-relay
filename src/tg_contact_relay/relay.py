@@ -5,20 +5,23 @@ import asyncio
 import logging
 import math
 import time
-from collections import defaultdict
+from collections import defaultdict, OrderedDict, deque
+from functools import partial
 from contextlib import suppress, nullcontext
 from typing import Any
 
 from aiogram import Bot
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramConflictError, TelegramRetryAfter
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramConflictError, TelegramRetryAfter, TelegramNetworkError, TelegramServerError
 from aiogram.types import ReplyParameters
 
 from .config import Settings
 from .locales import Locales
 from .process_lock import ProcessLock
 from .storage import ConversationStore, Dialog
+from .commands import BY_NAME, help_text, register_commands
+from .health import RuntimeHealth
 
 logger = logging.getLogger(__name__)
 SUPPORTED = {"text", "photo", "document", "video", "animation", "voice", "audio", "sticker", "video_note"}
@@ -53,6 +56,8 @@ class TelegramRelay:
         self._stopped = asyncio.Event()
         self._pending = 0
         self._ack_tasks: set[asyncio.Task] = set()
+        self.diagnostics = RuntimeHealth(settings)
+        self._command_times: OrderedDict[tuple[int, int], deque[float]] = OrderedDict()
 
     def _language(self, message: Any) -> str:
         language = getattr(getattr(message, "from_user", None), "language_code", "") or ""
@@ -77,12 +82,36 @@ class TelegramRelay:
         # Telegram 429 explicitly rejects a request. Only this definite case is
         # retried; transport errors leave delivery uncertain and are never retried.
         for attempt in range(3):
+            self.diagnostics.progress('telegram')
             try:
-                return await method(**kwargs)
+                result = await method(**kwargs)
+                self.diagnostics.progress('telegram', success=True)
+                return result
             except TelegramRetryAfter as exc:
+                self.diagnostics.progress('telegram', success=False)
                 if attempt == 2 or exc.retry_after > 30:
                     raise
                 await asyncio.sleep(exc.retry_after)
+
+    def _allow_command(self, message):
+        now = time.monotonic()
+        for _ in range(min(128, len(self._command_times))):
+            if next(iter(self._command_times.values()))[-1] > now - 60:
+                break
+            self._command_times.popitem(last=False)
+        key = (message.chat.id, message.from_user.id)
+        queue = self._command_times.get(key)
+        if queue is None and len(self._command_times) >= 1024:
+            return False
+        if queue is None:
+            queue = self._command_times[key] = deque()
+        while queue and queue[0] <= now - 60:
+            queue.popleft()
+        if len(queue) >= 10:
+            return False
+        queue.append(now)
+        self._command_times.move_to_end(key)
+        return True
 
     async def _notice(self, message: Any, key: str, **values):
         if key == "rate_limited" and "retry_after" not in values:
@@ -164,6 +193,32 @@ class TelegramRelay:
         if not admin and (message.chat.type != ChatType.PRIVATE or message.chat.id != message.from_user.id):
             return
         thread = getattr(message, "message_thread_id", None)
+        name = self._command(message).lstrip('/')
+        command = BY_NAME.get(name)
+        reserved = {self.settings.telegram_website_topic_id, self.settings.telegram_system_topic_id, self.settings.telegram_email_topic_id}
+        context = 'system' if admin and thread in reserved and thread is not None else 'dialog' if admin and thread else 'private' if not admin else 'system'
+        if command and (command.admin or name in {'help', 'ping'} or admin):
+            if command.admin and not admin:
+                if self._allow_command(message):
+                    await self._notice(message, 'unknown_command')
+                return
+            if not self._allow_command(message):
+                return
+            if context not in command.contexts:
+                await self._notice(message, 'command_context')
+                return
+            if name == 'ping':
+                await self._notice(message, 'ping')
+                return
+            if name == 'help':
+                with suppress(TelegramAPIError, OSError, asyncio.TimeoutError):
+                    await message.answer(help_text(self.settings, self.locales, self._language(message), admin=admin))
+                return
+            if name == 'health':
+                self.diagnostics.database_ok = await asyncio.to_thread(self.diagnostics._database_check)
+                with suppress(TelegramAPIError, OSError, asyncio.TimeoutError):
+                    await message.answer(self.diagnostics.text(self.locales, self._language(message)))
+                return
         if admin:
             if not thread or thread in {self.settings.telegram_website_topic_id, self.settings.telegram_system_topic_id, self.settings.telegram_email_topic_id}:
                 return
@@ -365,17 +420,32 @@ class TelegramRelay:
             return
         with nullcontext() if locked else ProcessLock(self.settings.database_path):
             if not validated:
-                await self.validate_telegram()
-            await self.send_system_notice(self._text("system_started"))
+                while not self._stopped.is_set():
+                    self.diagnostics.progress('telegram')
+                    try:
+                        await self.validate_telegram()
+                        self.diagnostics.progress('telegram', success=True)
+                        break
+                    except (TelegramNetworkError, TelegramServerError, OSError, asyncio.TimeoutError, TelegramRetryAfter) as exc:
+                        self.diagnostics.progress('telegram', success=False)
+                        await self.diagnostics.pause('telegram', exc.retry_after if isinstance(exc, TelegramRetryAfter) else 5)
+            if hasattr(self.bot, 'set_my_commands'):
+                try:
+                    await register_commands(self.bot, self.settings, self.locales, setter=partial(self._call, self.bot.set_my_commands))
+                except (TelegramAPIError, OSError, asyncio.TimeoutError):
+                    logger.warning('Command menu registration failed')
             offset = 0
             while not self._stopped.is_set():
                 try:
+                    self.diagnostics.progress('telegram')
                     updates = await self.bot.get_updates(offset=offset, timeout=20, limit=min(100, self.settings.queue_limit), allowed_updates=["message"])
+                    self.diagnostics.progress('telegram', success=True, poll=True)
                     if updates and getattr(updates[-1].message, "media_group_id", None):
                         await asyncio.sleep(.4)
                         # Read from the same offset: the album is not acknowledged
                         # until the next iteration, after delivery has completed.
                         updates = await self.bot.get_updates(offset=offset, timeout=0, limit=min(100, self.settings.queue_limit), allowed_updates=["message"])
+                        self.diagnostics.progress('telegram', success=True, poll=True)
                     index = 0
                     while index < len(updates):
                         update = updates[index]
@@ -396,8 +466,10 @@ class TelegramRelay:
                 except TelegramConflictError:
                     raise RelayUnavailable("Another polling consumer or webhook owns this bot") from None
                 except TelegramRetryAfter as exc:
-                    await asyncio.sleep(min(exc.retry_after, 60))
+                    self.diagnostics.progress('telegram', success=False)
+                    await self.diagnostics.pause('telegram', exc.retry_after)
                 except TelegramAPIError as exc:
+                    self.diagnostics.progress('telegram', success=False)
                     logger.warning("Polling temporarily unavailable: %s", type(exc).__name__)
                     await asyncio.sleep(2)
 
