@@ -26,7 +26,7 @@ WatchdogSec=120s
 WatchdogSignal=SIGKILL
 Restart=always
 RestartSec=5s
-TimeoutStartSec=90s
+TimeoutStartSec=180s
 TimeoutStopSec=30s
 LimitCORE=0
 ```
