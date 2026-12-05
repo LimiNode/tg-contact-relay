@@ -1,0 +1,46 @@
+{
+  "A-py312": {
+    "summary": "488 passed, 1 warning in 117.44s (0:01:57)",
+    "pytestExit": 0,
+    "getLoggerSignature": "(instrumenting_module_name: 'str', instrumenting_library_version: 'str' = '', logger_provider: 'LoggerProvider | None' = None, schema_url: 'str | None' = None, attributes: 'Attributes' = None) -> 'Logger'",
+    "loggerProvider": "opentelemetry._logs._internal.ProxyLoggerProvider",
+    "nativeTelemetryEnabled": false
+  },
+  "B-py312": {
+    "summary": "64 failed, 424 passed, 2 warnings in 123.30s (0:02:03)",
+    "pytestExit": 1,
+    "getLoggerSignature": "(name: 'str', *, version: 'str | None' = None, schema_url: 'str | None' = None, attributes: 'Attributes' = None, logger_provider: 'LoggerProvider | None' = None) -> 'Logger'",
+    "loggerProvider": "opentelemetry.logs._internal.ProxyLoggerProvider",
+    "nativeTelemetryEnabled": true
+  },
+  "A-py313": {
+    "summary": "488 passed, 1 warning in 103.45s (0:01:43)",
+    "pytestExit": 0,
+    "getLoggerSignature": "(instrumenting_module_name: 'str', instrumenting_library_version: 'str' = '', logger_provider: 'LoggerProvider | None' = None, schema_url: 'str | None' = None, attributes: 'Attributes' = None) -> 'Logger'",
+    "loggerProvider": "opentelemetry._logs._internal.ProxyLoggerProvider",
+    "nativeTelemetryEnabled": false
+  },
+  "B-py313": {
+    "summary": "64 failed, 424 passed, 2 warnings in 118.34s (0:01:58)",
+    "pytestExit": 1,
+    "getLoggerSignature": "(name: 'str', *, version: 'str | None' = None, schema_url: 'str | None' = None, attributes: 'Attributes' = None, logger_provider: 'LoggerProvider | None' = None) -> 'Logger'",
+    "loggerProvider": "opentelemetry.logs._internal.ProxyLoggerProvider",
+    "nativeTelemetryEnabled": true
+  },
+  "method": {
+    "baseCommit": "3d40043b96b627a7870532d81c7f836b75611812",
+    "unchangedBaselineSource": true,
+    "onlyPackageDifferencePerPython": {
+      "opentelemetry-api": [
+        "1.45.3",
+        "1.46.0"
+      ]
+    },
+    "frozenBaselineSha256": "2a24213d9a90b34f7d683591294533776ab01fffc9a069288fd02a3046308cb3",
+    "platform": "Windows x86_64",
+    "pythonVersions": [
+      "3.12.10",
+      "3.13.18"
+    ]
+  }
+}

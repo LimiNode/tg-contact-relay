@@ -1,5 +1,7 @@
 include README.ru.md CHANGELOG.md
 recursive-include docs *.md
+recursive-include docs/research/otel-20261205 *.json *.txt
+recursive-include requirements *.txt
 recursive-include examples *.yaml .env.example
 recursive-include tests/fixtures *.json
 recursive-include deploy/systemd *
