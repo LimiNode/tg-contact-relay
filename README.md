@@ -150,6 +150,8 @@ Tests use synthetic data and mocked providers. CI also builds wheel/sdist and ch
 
 Contact Relay is developed as part of LimiNode Lab.
 
+[Lab website](https://liminode.github.io/) · [Project page](https://liminode.github.io/projects/tg-contact-relay/) · [Example deployment](https://liminode.github.io/contact/)
+
 If you find this project useful and would like to support its development, visit:
 
 [Support LimiNode Lab](https://liminode.github.io/support/)
