@@ -4,6 +4,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '17 7 * * 1'
 
 jobs:
   test:
@@ -11,13 +13,18 @@ jobs:
     strategy:
       matrix:
         python-version: ['3.12', '3.13']
+        dependencies: ['qualified', 'latest-compatible']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip
+      - name: Select qualified Linux runtime constraints
+        if: matrix.dependencies == 'qualified'
+        run: echo "PIP_CONSTRAINT=$GITHUB_WORKSPACE/requirements/runtime-linux-py${{ matrix.python-version }}.txt" >> "$GITHUB_ENV"
       - run: python -m pip install -e '.[test]'
+      - run: python -m pip check
       - run: python -m pytest -q
       - run: python -m compileall -q src
       - run: python -m tg_contact_relay.cli --config examples/config.example.yaml --check-config --allow-missing-secrets
@@ -38,5 +45,5 @@ jobs:
           /tmp/relay-sdist/bin/python scripts/check-installed-package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-py${{ matrix.python-version }}
+          name: dist-py${{ matrix.python-version }}-${{ matrix.dependencies }}
           path: dist/*

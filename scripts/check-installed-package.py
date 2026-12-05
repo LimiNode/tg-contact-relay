@@ -12,6 +12,7 @@ from tg_contact_relay.config import ENV_KEYS, Settings
 from tg_contact_relay.health import RuntimeHealth
 from tg_contact_relay.locales import Locales
 from tg_contact_relay.main import create_app
+from fastapi.testclient import TestClient
 
 source=Path(__file__).resolve().parents[1]
 expected=tomllib.loads((source/'pyproject.toml').read_text(encoding='utf-8-sig'))['project']['version']
@@ -27,6 +28,10 @@ for language in languages:
     assert locales.get('delivery_uncertain',language)
 config=Settings()
 assert create_app(config).version==RuntimeHealth(config).version==expected
+# Exercise native FastAPI middleware too: construction alone missed the OTel 1.46 regression.
+# No lifespan is entered, so this never starts polling or contacts a provider.
+response=TestClient(create_app(config)).get('/openapi.json')
+assert response.status_code==200
 entries={entry.name for entry in metadata.distribution('tg-contact-relay').entry_points if entry.group=='console_scripts'}
 assert {'tg-contact-relay','tg-contact-relay-recover'}<=entries
 environment={key:value for key,value in os.environ.items() if key not in ENV_KEYS|{'PYTHONPATH','TG_CONTACT_RELAY_CONFIG','TG_CONTACT_RELAY_ENV'}}

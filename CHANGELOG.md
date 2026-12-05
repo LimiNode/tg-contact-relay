@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Bound OpenTelemetry API below 1.46 while FastAPI's native telemetry uses its older logs API.
+- Add exact Linux runtime constraints for Python 3.12/3.13, qualified and latest-compatible CI lanes, and an installed-package HTTP smoke check.
+
+No release/tag or running deployment is changed by this candidate.
+
 ## 0.1.1 — 2026-12-04
 
 - Optional strict web reply-contact validation: email or HTTPS profile links on configured services. The default remains `legacy` for existing configurations and clients.
