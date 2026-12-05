@@ -1,5 +1,10 @@
 # FastAPI / OpenTelemetry regression, 5 December 2026
 
+This is the historical pre-release qualification record. The fix and README PRs
+have since been accepted; current installation and deployment guidance is in
+[the v0.1.2 release notes](../releases/v0.1.2.md). HOLD/candidate statements below
+describe the investigation snapshot, not the current release status.
+
 ## Controlled experiment
 
 The immutable relay base is `3d40043b96b627a7870532d81c7f836b75611812`.

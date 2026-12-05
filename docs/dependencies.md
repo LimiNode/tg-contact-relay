@@ -1,8 +1,9 @@
 # Dependency qualification
 
-This correction is an unreleased candidate. Version 0.1.1 and its published
-archives stay unchanged. No VPS dependency update, service restart or release is
-part of this change.
+The compatibility correction is included in v0.1.2. The v0.1.1 tag and published
+archives stay unchanged. Existing v0.1.1 instances using API 1.45.3 can remain in
+service until a separately planned upgrade; publishing this package does not
+update a deployment or restart a service.
 
 ## Package ranges and deployment constraints
 
