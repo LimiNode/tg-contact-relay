@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.1.3rc1 — unreleased candidate for v0.1.3
+## 0.1.3 — prepared 2026-12-15; publication pending operational acceptance
 
 - Add fixed email operation stages and exception categories without logging provider responses, exception text or private mail data.
 - Distinguish TCP/TLS/IMAP, local SQLite/decoding and Telegram delivery failures; log consecutive failed polls, monotonic episode duration and recovery.
 - Preserve verified TLS, readiness/liveness/watchdog, cursors, claims, retry and uncertain-delivery behavior.
 
-No release or production update is implied. See [safe email diagnostics](docs/email-diagnostics.md).
+No release or production update is implied. See [safe email diagnostics](docs/email-diagnostics.md) and [v0.1.3 qualification](docs/releases/v0.1.3.md).
 
 ## 0.1.2 — 2026-12-05
 
