@@ -160,8 +160,10 @@ forwarding is enabled.
 
 When HTTP is enabled, `/healthz` reports email as `starting`, `ok` or
 `degraded`. Fixed `failed`/`stopped` states mean an unexpected worker exit.
-During an IMAP outage the worker logs a generic warning and reconnects. A
-permanent invalid password must be corrected by the operator. On shutdown,
+During an IMAP outage the worker logs fixed operation stages and exception
+categories, then reconnects. Local processing/SQLite and Telegram delivery faults
+are identified separately from IMAP faults. See [safe diagnostics](email-diagnostics.md).
+A login-stage IMAP failure alone does not establish an invalid password. On shutdown,
 the current IMAP operation finishes before the instance lock is released.
 
 For email-only operation, set `features.telegram_relay` and

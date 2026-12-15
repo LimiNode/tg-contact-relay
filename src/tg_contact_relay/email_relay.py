@@ -6,11 +6,12 @@ import hashlib
 import imaplib
 import logging
 import re
+import socket
 import sqlite3
 import ssl
 import time
 import unicodedata
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from email import errors, policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -35,12 +36,51 @@ class MimeLimitError(ValueError):
     pass
 
 
+def _failure_category(exc: Exception) -> str:
+    # Never inspect exception text: it can contain credentials or mail content.
+    if isinstance(exc, sqlite3.Error):
+        return "sqlite"
+    if isinstance(exc, ssl.SSLError):
+        return "tls"
+    if isinstance(exc, socket.gaierror):
+        return "dns"
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    if isinstance(exc, ConnectionError):
+        return "tcp"
+    if isinstance(exc, imaplib.IMAP4.error):
+        return "imap"
+    if isinstance(exc, TelegramTransportError):
+        return "telegram_transport"
+    if isinstance(exc, TelegramError):
+        return "telegram_rejected" if exc.definite else "telegram_delivery"
+    if isinstance(exc, OSError):
+        return "io"
+    if isinstance(exc, MimeLimitError):
+        return "mime_limit"
+    if isinstance(exc, errors.MessageError):
+        return "mime"
+    return "processing"
+
+
 class _BoundedIMAP(imaplib.IMAP4_SSL):
-    def __init__(self, host: str, port: int, *, timeout: float, max_literal: int):
+    def __init__(self, host: str, port: int, *, timeout: float, max_literal: int, operation=None):
+        self._operation = operation or (lambda stage: nullcontext())
         self.max_literal = max_literal
         self._remaining_literal = max_literal
         super().__init__(host, port, ssl_context=ssl.create_default_context(), timeout=timeout)
         self.debug = 0
+
+    def _create_socket(self, timeout):
+        # Same verified-TLS connection as IMAP4_SSL, with separate TCP/TLS scopes.
+        with self._operation("connect"):
+            sock = imaplib.IMAP4._create_socket(self, timeout)
+        try:
+            with self._operation("tls"):
+                return self.ssl_context.wrap_socket(sock, server_hostname=self.host)
+        except BaseException:
+            sock.close()
+            raise
 
     def uid(self, command, *args):
         self._remaining_literal = self.max_literal
@@ -312,6 +352,25 @@ class EmailRelay:
         self._stop = asyncio.Event()
         self._state: _EmailState | None = None
         self.diagnostics = RuntimeHealth(settings)
+        self._poll_fault: tuple[str, str] | None = None
+        self._fault_serial = 0
+        self._failed_polls = 0
+        self._degraded_since: float | None = None
+
+    @contextmanager
+    def _operation(self, stage: str):
+        serial = self._fault_serial
+        try:
+            yield
+        except Exception as exc:
+            # Nested connect/TLS scopes report the innermost failure only once.
+            if self._fault_serial == serial:
+                category = _failure_category(exc)
+                self._fault_serial += 1
+                if self._poll_fault is None:
+                    self._poll_fault = stage, category
+                log.warning("Email operation failed stage=%s category=%s", stage, category)
+            raise
 
     def stop(self) -> None:
         self._stop.set()
@@ -340,6 +399,7 @@ class EmailRelay:
             self.health = "stopped"
 
     async def poll_once(self) -> None:
+        self._poll_fault = None
         self.diagnostics.progress('email')
         try:
             healthy = await self._poll()
@@ -351,23 +411,42 @@ class EmailRelay:
         else:
             self.health = "ok" if healthy else "degraded"
             self.diagnostics.progress('email', success=healthy)
+        if self.health == "degraded":
+            now = time.monotonic()
+            if self._degraded_since is None:
+                self._degraded_since = now
+            self._failed_polls += 1
+            stage, category = self._poll_fault or ("poll", "unavailable")
+            log.warning("Email poll degraded stage=%s category=%s consecutive_failures=%d degraded_seconds=%d",
+                        stage, category, self._failed_polls, max(0, int(now - self._degraded_since)))
+        elif self._failed_polls:
+            log.info("Email polling recovered consecutive_failures=%d degraded_seconds=%d",
+                     self._failed_polls, max(0, int(time.monotonic() - self._degraded_since)))
+            self._failed_polls = 0
+            self._degraded_since = None
 
     def _connect(self):
         config = self.settings
-        username = _quote_imap(config.email_username)
-        _quote_imap(config.email_app_password)
-        folder = _quote_imap(config.email_folder)
-        mail = _BoundedIMAP(
-            config.email_imap_host, config.email_imap_port, timeout=config.request_timeout_seconds,
-            max_literal=config.email_max_message_bytes + 1,
-        )
+        with self._operation("login"):
+            username = _quote_imap(config.email_username)
+            _quote_imap(config.email_app_password)
+        with self._operation("select"):
+            folder = _quote_imap(config.email_folder)
+        with self._operation("connect"):
+            mail = _BoundedIMAP(
+                config.email_imap_host, config.email_imap_port, timeout=config.request_timeout_seconds,
+                max_literal=config.email_max_message_bytes + 1, operation=self._operation,
+            )
         try:
-            _ok(mail.login(username, config.email_app_password))
-            _ok(mail.select(folder, readonly=not config.email_mark_as_read))
-            validity = _uid_number(mail.response("UIDVALIDITY")[1])
-            uidnext = _uid_number(mail.response("UIDNEXT")[1])
+            with self._operation("login"):
+                _ok(mail.login(username, config.email_app_password))
+            with self._operation("select"):
+                _ok(mail.select(folder, readonly=not config.email_mark_as_read))
+                validity = _uid_number(mail.response("UIDVALIDITY")[1])
+                uidnext = _uid_number(mail.response("UIDNEXT")[1])
         except BaseException:
-            mail.shutdown()
+            with self._operation("close"):
+                mail.shutdown()
             raise
         return mail, validity, uidnext
 
@@ -380,20 +459,24 @@ class EmailRelay:
     async def _poll(self) -> bool:
         config = self.settings
         if self._state is None:
-            self._state = await asyncio.to_thread(self._make_state)
+            with self._operation("state"):
+                self._state = await asyncio.to_thread(self._make_state)
         state = self._state
         mail, validity, uidnext = await asyncio.to_thread(self._connect)
         self.diagnostics.progress('email')
         try:
-            cursor, quarantined = await asyncio.to_thread(
-                state.prepare, validity, uidnext, config.email_import_existing_messages,
-            )
+            with self._operation("state"):
+                cursor, quarantined = await asyncio.to_thread(
+                    state.prepare, validity, uidnext, config.email_import_existing_messages,
+                )
             if quarantined:
                 log.warning("Found %d interrupted email deliveries. Check the original mailbox and Telegram topic.",
                             quarantined)
-            retries = await asyncio.to_thread(state.retries, validity)
+            with self._operation("state"):
+                retries = await asyncio.to_thread(state.retries, validity)
             last = min(uidnext - 1, cursor + _UID_WINDOW_SIZE)
-            fresh = await asyncio.to_thread(_search, mail, cursor + 1, last)
+            with self._operation("search"):
+                fresh = await asyncio.to_thread(_search, mail, cursor + 1, last)
             self.diagnostics.progress('email', success=True, poll=True)
             healthy = True
             for uid in fresh[:_BATCH_SIZE] + retries:
@@ -402,19 +485,23 @@ class EmailRelay:
                 delivered = await self._process(mail, state, validity, uid)
                 healthy = healthy and delivered
             if len(fresh) <= _BATCH_SIZE:
-                await asyncio.to_thread(state.skip_missing, validity, last)
+                with self._operation("state"):
+                    await asyncio.to_thread(state.skip_missing, validity, last)
             return healthy
         finally:
-            await asyncio.to_thread(mail.shutdown)
+            with self._operation("close"):
+                await asyncio.to_thread(mail.shutdown)
 
     async def _process(self, mail, state: _EmailState, validity: int, uid: int) -> bool:
         config = self.settings
         self.diagnostics.progress('email')
-        raw = await asyncio.to_thread(_fetch, mail, uid, config.email_max_message_bytes)
+        with self._operation("fetch"):
+            raw = await asyncio.to_thread(_fetch, mail, uid, config.email_max_message_bytes)
         self.diagnostics.progress('email')
         if raw is None:
-            if await asyncio.to_thread(state.claim, validity, uid):
-                await asyncio.to_thread(state.finish, validity, uid, "skipped")
+            with self._operation("state"):
+                if await asyncio.to_thread(state.claim, validity, uid):
+                    await asyncio.to_thread(state.finish, validity, uid, "skipped")
             return True
         if len(raw) > config.email_max_message_bytes:
             text = self.locales.get('email_size_limit')
@@ -427,35 +514,46 @@ class EmailRelay:
                     config=config,
                     locales=self.locales,
                 )
-            except MimeLimitError:
+            except MimeLimitError as exc:
+                log.warning("Email processing fallback stage=decode category=%s", _failure_category(exc))
                 text = self.locales.get('email_mime_limit')
                 attachments = []
-            except (errors.MessageError, ValueError, TypeError, LookupError, AssertionError, RecursionError):
+            except (errors.MessageError, ValueError, TypeError, LookupError, AssertionError, RecursionError) as exc:
+                log.warning("Email processing fallback stage=decode category=%s", _failure_category(exc))
                 text = self.locales.get('email_decode_error')
                 attachments = []
-        if self._stop.is_set() or not await asyncio.to_thread(state.claim, validity, uid):
+        if self._stop.is_set():
             return True
+        with self._operation("state"):
+            if not await asyncio.to_thread(state.claim, validity, uid):
+                return True
         confirmed = False
         topic_id = config.telegram_email_topic_id
         try:
-            parent_id = await self.telegram.send_text(text, topic_id=topic_id)
+            with self._operation("delivery"):
+                parent_id = await self.telegram.send_text(text, topic_id=topic_id)
             self.diagnostics.progress('email')
             confirmed = True
             if attachments and (type(parent_id) is not int or parent_id <= 0):
-                raise TelegramTransportError('Email notification has no confirmed reply target')
+                with self._operation("delivery"):
+                    raise TelegramTransportError('Email notification has no confirmed reply target')
             for filename, content in attachments:
                 method = self.telegram.send_photo if not config.email_images_as_documents and filename.rsplit('.', 1)[-1].lower() in {'jpg', 'jpeg', 'png'} else self.telegram.send_document
-                await method(filename, content, topic_id=topic_id, reply_to_message_id=parent_id)
+                with self._operation("delivery"):
+                    await method(filename, content, topic_id=topic_id, reply_to_message_id=parent_id)
                 self.diagnostics.progress('email')
         except TelegramError as exc:
             result = "retry" if exc.definite and not confirmed else "uncertain"
-            await asyncio.to_thread(state.finish, validity, uid, result)
+            with self._operation("state"):
+                await asyncio.to_thread(state.finish, validity, uid, result)
             if result == "uncertain":
                 log.warning("Email delivery is uncertain. Check the original mailbox and Telegram topic.")
             elif self.health != "degraded":
                 log.warning("Telegram rejected an email notification. The relay will retry.")
             return False
-        await asyncio.to_thread(state.finish, validity, uid, "delivered")
+        with self._operation("state"):
+            await asyncio.to_thread(state.finish, validity, uid, "delivered")
         if config.email_mark_as_read:
-            await asyncio.to_thread(lambda: _ok(mail.uid("STORE", str(uid), "+FLAGS.SILENT", "(\\Seen)")))
+            with self._operation("mark_read"):
+                await asyncio.to_thread(lambda: _ok(mail.uid("STORE", str(uid), "+FLAGS.SILENT", "(\\Seen)")))
         return True
